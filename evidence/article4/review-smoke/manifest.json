@@ -1,0 +1,59 @@
+{
+  "command_templates": [
+    "TMPDIR=/var/tmp BCDC_ARTICLE4_ROWS=<rows> BCDC_ARTICLE4_LIFECYCLE_KEYS=<keys> scripts/e2e/article4_clickhouse.sh probe --packet <path> --s3-view probe-sql",
+    "cargo build --locked --release --bin boring-cdc",
+    "boring-cdc init --dry-run --json",
+    "boring-cdc init --confirm --confirm-token <redacted> --json",
+    "boring-cdc run --bootstrap",
+    "psql <fixture SQL>",
+    "ClickHouse HTTPS <SQL and scope parameters>"
+  ],
+  "files": {
+    "README.md": "09d558c875a65df3e0e46aaf0e6dfbf06004b7970e12b9dde6794e8942e77ac0",
+    "observation.json": "2030329be0e6432da46b4615a108082d269b8981e243e3ea9d4ba9c4ef9cfe72",
+    "queries.sql": "1adaa043df8500056b96a6dd3a0ed452375960d6dbbe4c9e3e1a1c3fa4419161",
+    "samples/canonical.json": "7b8c17e2a2b27859a16463b45ad3cbc8deadab3b96543f666b333cf0a82db358",
+    "samples/decoded.json": "7e15782144526aa2c728ac05e9aca7ed553d912813e4cbdb241d744b76d3c01a",
+    "samples/index.json": "5d020d87cad27b1d6dbe6e92528c628970eb250ad4397aa195c8c0cc61af3548",
+    "samples/raw.json": "bdef711f2f3f43bb02d5cf99d8aa462a0d109b5d912c521fd4b6811279b1e22d",
+    "samples/toast-key-1.json": "41af54d1c9c0525c71858afbfa791cc52d83906a00758c3cd3656d2ebbc26a91",
+    "samples/toast-key-2.json": "599278c1e6549e77554de20960b1cd03712a032da39b0dd53661cfb6e2c5eadf",
+    "storage.json": "aafc699be078865a9835944a65c6eb019c4cfcf82e0c85f96245edfb451aeca1",
+    "timings.json": "f12551c7b8ba0be2200b258d959f8ca35713e89e3e305bd795131abe0d75610b",
+    "workload.json": "8eddb4a39e6e3e0bf3d93f903adca7979c2cf1cf0f9351fbbb4f206794d8dfd2"
+  },
+  "git_commit": "1f56401dfdcbe82d13fc121aadd1e47df4d8690d",
+  "images": {
+    "docker.io/clickhouse/clickhouse-server:25.8.2.29": {
+      "local_image_id": "sha256:c343dfffd629bc749828ab992318ae90311a85b8ed7bc61eb648174b815aca2b",
+      "pinned_reference": "docker.io/clickhouse/clickhouse-server:25.8.2.29@sha256:74c213b4d4cb4854c2497694df0c2d153c041003eadbb0457ae62c28cb8d723f"
+    },
+    "docker.io/library/postgres:17.6": {
+      "local_image_id": "sha256:50903ccdcab597707a1f61c7ae016a06b0b548da53a6f7ad716d56b072bedba0",
+      "pinned_reference": "docker.io/library/postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929"
+    }
+  },
+  "input_sha256": {
+    "contracts/clickhouse/canonical-query.sql": "0c1a0008e94cc1104e2b6964d39cc9aae26cddb76ba1f38372dc7c5d5442c8df",
+    "contracts/clickhouse/ddl.sql": "6762a99a357c01641af779be27a819909794097080a44ffaae0619266ccbb351",
+    "scripts/e2e/article4_benchmark.py": "c57d20f1b93fd8fd3d6af70b7afc4b6d140202d47c2f5f1810bffb1037881797",
+    "scripts/e2e/article4_clickhouse.py": "84fcb6380a528fa4a9c5c9ae9b29084348aa05baae72ad420eb62e09f918bff0",
+    "scripts/e2e/article4_clickhouse.sh": "ebca3f884acdd8a5e4e114da9b5ee194b2afb2310441b720d8f87e3263d63256",
+    "scripts/e2e/article4_fixture.py": "4039ad92d5637dcee2af9b09ea8543735d196f17cd3e18d486c46f6efef5814a",
+    "scripts/e2e/article4_packet.py": "e0f268edc03f28ce6c641c9f419b3c7ba388b5cc276e4203f3cf28eb410ebc2c",
+    "scripts/e2e/article4_queries.py": "d2d467434ca00644bd06aeccf3d82183b28c8960339bf22a75f662aeb38f2247",
+    "scripts/setup/durable_simple_prerequisites.sql": "87b668f5d4c233d79139630d0aaca0250984137451228bbd35a9b22411295149",
+    "scripts/validate/article4_packet.py": "423e7f569d3649248a8c59f85db5239382037061c98892813630945bf19c3604",
+    "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
+  },
+  "readme_renderer_sha256": "e0f268edc03f28ce6c641c9f419b3c7ba388b5cc276e4203f3cf28eb410ebc2c",
+  "tools": {
+    "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
+    "clickhouse": "25.8.2.29",
+    "docker": "28.2.2",
+    "postgresql": "17.6 (Debian 17.6-2.pgdg13+1)",
+    "psql": "psql (PostgreSQL) 18.1 (Ubuntu 18.1-1.pgdg25.04+2)",
+    "python": "3.13.3",
+    "rustc": "rustc 1.89.0 (29483883e 2025-08-04)"
+  }
+}

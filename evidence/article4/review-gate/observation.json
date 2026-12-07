@@ -1,0 +1,204 @@
+{
+  "baseline": {
+    "checkpoint_seq": 1,
+    "history_parts_before_optimize": 1,
+    "post_copy_fence_seq": 1,
+    "snapshot_complete_seq": 1,
+    "verified_snapshot_batches": 1
+  },
+  "canonical_correctness": {
+    "deleted_rows": 0,
+    "distinct_keys": 1,
+    "duplicate_rows": 0,
+    "empty_items": 0,
+    "extra_keys": 0,
+    "missing_keys": 0,
+    "null_items": 0,
+    "rows": 1,
+    "state_sha256": "d14bb500405994b72f818273480e114ae0bd8cdc3e6701ced3a69a339cfa7262",
+    "wrong_items": 0,
+    "wrong_items_keys_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "wrong_non_toast": 0
+  },
+  "conflicts": {
+    "event_identity_conflicts": 0,
+    "selector_conflicts": 0
+  },
+  "connector_codes": [],
+  "connector_exit_after_fence": 0,
+  "disk_preflight": {
+    "shared_volume": true,
+    "volumes": {
+      "docker": {
+        "device": 12907065612641443941,
+        "free_bytes": 57925177344,
+        "required_bytes": 10737418240
+      },
+      "journal": {
+        "device": 12907065612641443941,
+        "free_bytes": 57925177344,
+        "required_bytes": 18253611008
+      }
+    }
+  },
+  "exit_code": 0,
+  "gates": {
+    "checkpoint_through_terminal_fence": true,
+    "conflict_preflights": true,
+    "delivered_snapshot": true,
+    "global_unchanged_toast": true,
+    "known_key_from_unmodified_canonical": true,
+    "named_toast_keys": true,
+    "one_live_generation": true,
+    "oracle_after_terminal_commit": true,
+    "s3_equals_postgres": true
+  },
+  "hardware_end": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 57971675136,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      4.013671875,
+      2.671875,
+      2.94189453125
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "hardware_start": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 57864089600,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      2.638671875,
+      2.357421875,
+      2.84423828125
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "mode": "gate",
+  "oracle": {
+    "read_start_monotonic_ns": 452328666746751,
+    "rows": 1,
+    "sha256": "8cccf26b36c6e39dc81c7d37ca528547bc63adc3aa9e5f2ca158f2d0b2b9bb40"
+  },
+  "part_preflight": {
+    "boring_cdc.event_history_v1": {
+      "active_parts": 1,
+      "delay_threshold": 1000,
+      "projected_m1_parts": 2,
+      "remaining_inserts": 1
+    }
+  },
+  "result": "pass",
+  "scope": {
+    "capture_epoch": 1,
+    "generation": 1,
+    "logical_table_id": "635e1a1f739901276bdff9d1675d0a8855c619ba16b494156e0015947df54cc4"
+  },
+  "settings": {
+    "build_profile": "release",
+    "ch_tls": true,
+    "deadline_reference": "probe-large",
+    "deadlines_s": {
+      "baseline_delivery_s": 46,
+      "bootstrap_s": 46,
+      "build_s": 1800,
+      "http_s": 121,
+      "mutation_batch_s": 36,
+      "mutation_phase_s": 64,
+      "subprocess_s": 91
+    },
+    "merge_tree_parts_limits": {
+      "max_parts_in_total": 100000,
+      "parts_to_delay_insert": 1000,
+      "parts_to_throw_insert": 3000
+    },
+    "merges_stopped_after_baseline": true,
+    "pg_tls": false,
+    "serial_submit_to_checkpoint": true,
+    "unsafe_local_experiment": true
+  },
+  "snapshot": {
+    "keys": 1,
+    "rows": 1
+  },
+  "stage": "complete",
+  "storage": {
+    "postgres_seed": {
+      "bytes": 49152,
+      "items_width": 3072,
+      "rows": 1,
+      "toast_heap_bytes": 8192
+    }
+  },
+  "terminal_fence": {
+    "checkpoint_seq": 2,
+    "commit_monotonic_ns": 452327759382589,
+    "end_lsn": "00000000019687B8",
+    "last_seq": 2,
+    "xid": 767
+  },
+  "timings": {
+    "baseline_compaction_s": 0.052559,
+    "baseline_delivery_s": 0.89468,
+    "bootstrap_s": 0.555425,
+    "capture_s": 0.157335,
+    "capture_wait_s": 0.036141,
+    "catch_up_s": 0.562916,
+    "delivery_tail_s": 0.405581,
+    "delivery_wait_s": 0.405581,
+    "fixture_total_s": 8.989256,
+    "mutation_batches": [
+      {
+        "capture_to_checkpoint_s": 0.405581,
+        "checkpoint_seq": 2,
+        "commit_to_capture_s": 0.036141,
+        "commit_to_checkpoint_s": 0.441722,
+        "end_lsn": "00000000019687B8",
+        "event_count": 1,
+        "first_seq": 2,
+        "kind": "terminal",
+        "last_seq": 2,
+        "submit_to_commit_s": 0.121182,
+        "xid": 767
+      }
+    ],
+    "mutation_events_per_s": 1.776,
+    "s3_full_scan_s": 0.17454,
+    "seed_s": 0.428872,
+    "source_commit_wait_s": 0.121182
+  },
+  "toast_keys": {
+    "1": {
+      "edited_then_patched": false,
+      "expected_patches": 1,
+      "explicit_predecessors": 1,
+      "pass": true,
+      "patches_with_predecessor": 1,
+      "postgres_md5": "159f6640d7b787646d778185a3812173",
+      "reconstructed_md5": "159f6640d7b787646d778185a3812173"
+    }
+  },
+  "unchanged_toast_cells": 1,
+  "workload": {
+    "completed_mutation_transactions": 1,
+    "concurrent_backfill_budget_bytes": 4294967296,
+    "connector_total_budget_bytes": 12884901888,
+    "delivered_mutation_events": 1,
+    "docker_free_space_budget_bytes": 10737418240,
+    "items_bytes": 3072,
+    "lifecycle_keys": 1,
+    "max_transaction_rows": 1,
+    "mutation_transactions": 1,
+    "planned_deleted_keys": [],
+    "replay_spool_budget_bytes": 5368709120,
+    "scale_reason": "",
+    "seed": "workload-v4-orders",
+    "seed_rows": 1,
+    "snapshot_chunk_rows": 256
+  }
+}
