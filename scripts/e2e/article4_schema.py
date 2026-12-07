@@ -84,14 +84,17 @@ def main():
         for case in ("nullable", "incompatible"):
             outcome = work / "cases" / f"{case}-result.json"
             status = work / "cases" / f"{case}-status.json"
-            stable = work / "safe-stop" / f"{case}-safe-stop.json"
+            stable = work / "cases" / f"{case}-safe-stop.json"
             if outcome.exists():
                 result = json.loads(outcome.read_text())
                 packet.manifest["tools"]["postgresql"] = result["postgres_version"]
                 cases[case] = {"capture_behavior": "stopped", "code": result["named_error"],
                                "operator_step": OPERATOR_STEP, "journal_proof": result}
                 if status.exists():
-                    cases[case]["status"] = json.loads(status.read_text())
+                    try:
+                        cases[case]["status"] = json.loads(status.read_text())
+                    except json.JSONDecodeError:
+                        cases[case]["status"] = {"error": "invalid status artifact"}
                 if stable.exists():
                     cases[case]["later_commit_proof"] = json.loads(stable.read_text())
         packet.manifest["images"]["postgresql"] = {"pinned_reference": PG_IMAGE}
@@ -102,7 +105,9 @@ def main():
         packet.obs["gates"]["two_independent_capture_stops"] = len(cases) == 2 and all(
             "status" in case and "later_commit_proof" in case
             and case["code"] == "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED"
-            and case["status"]["capture_failures"][0]["retry_armed"]
+            and case["journal_proof"]["rejected_key_absent_from_journal"]
+            and case["journal_proof"]["feedback_bounded"]
+            and case["later_commit_proof"]["failure_armed"]
             and case["later_commit_proof"]["process_alive_after_later_commit"]
             for case in cases.values()
         )

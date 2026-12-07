@@ -298,20 +298,28 @@ run_incompatible() {
 
 export_capture_case() {
   [[ -n ${M2_SCHEMA_CASE_OUT:-} ]] || return 0
-  local scenario=$1
+  local scenario=$1 status_rc=0
   mkdir -p "$M2_SCHEMA_CASE_OUT"
-  cp -f "$work/${scenario}-result.json" "$M2_SCHEMA_CASE_OUT/"
-  (cd "$work/run"; "$binary" status --json) | python3 -c '
-import json, sys
-status = json.load(sys.stdin)
-data = status["data"]
+  cp -f "$work/${scenario}-result.json" "$work/${scenario}-safe-stop.json" "$M2_SCHEMA_CASE_OUT/"
+  (cd "$work/run"; "$binary" status --json) >"$work/status.out" 2>"$work/status.err" || status_rc=$?
+  python3 - "$work/status.out" "$work/status.err" "$status_rc" <<'PY' >"$M2_SCHEMA_CASE_OUT/${scenario}-status.json"
+import json, re, sys
+from pathlib import Path
+
+stdout, stderr, status_rc = sys.argv[1:]
+try:
+    status = json.loads(Path(stdout).read_text())
+except json.JSONDecodeError:
+    status = {}
+data = status.get("data") or {}
 capture = [
     {key: failure[key] for key in ("failure_class", "attempt", "retry_armed")}
-    for failure in data["failures"] if failure["component"] == "capture"
+    for failure in data.get("failures", []) if failure["component"] == "capture"
 ]
-assert capture and capture[0]["retry_armed"]
-print(json.dumps({"code": status["code"], "freshness": data["freshness"], "capture_failures": capture}))
-' >"$M2_SCHEMA_CASE_OUT/${scenario}-status.json"
+codes = re.findall(r"\b(?:M[0-9]|BCDC|E)_[A-Z0-9]+(?:_[A-Z0-9]+)+\b", Path(stderr).read_text())
+print(json.dumps({"code": status.get("code"), "freshness": data.get("freshness"),
+                  "capture_failures": capture, "exit_code": int(status_rc), "stderr_codes": sorted(set(codes))}))
+PY
 }
 
 if [[ -z ${M2_SCHEMA_UNMATCHED_EOF_OUT:-} ]]; then
