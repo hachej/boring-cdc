@@ -1,0 +1,8 @@
+{
+  "postgres_seed": {
+    "bytes": 49152,
+    "items_width": 3072,
+    "rows": 1,
+    "toast_heap_bytes": 8192
+  }
+}

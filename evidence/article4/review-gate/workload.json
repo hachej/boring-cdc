@@ -1,0 +1,17 @@
+{
+  "completed_mutation_transactions": 1,
+  "concurrent_backfill_budget_bytes": 4294967296,
+  "connector_total_budget_bytes": 12884901888,
+  "delivered_mutation_events": 1,
+  "docker_free_space_budget_bytes": 10737418240,
+  "items_bytes": 3072,
+  "lifecycle_keys": 1,
+  "max_transaction_rows": 1,
+  "mutation_transactions": 1,
+  "planned_deleted_keys": [],
+  "replay_spool_budget_bytes": 5368709120,
+  "scale_reason": "",
+  "seed": "workload-v4-orders",
+  "seed_rows": 1,
+  "snapshot_chunk_rows": 256
+}

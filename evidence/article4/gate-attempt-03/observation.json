@@ -1,0 +1,70 @@
+{
+  "connector_codes": [],
+  "exit_code": 1,
+  "failure": {
+    "detail": "no such table: m4_snapshot_batch_intents",
+    "type": "OperationalError"
+  },
+  "gates": {},
+  "hardware_end": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 60795236352,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      2.083984375,
+      3.5,
+      2.83837890625
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "hardware_start": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 60797444096,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      2.091796875,
+      3.525390625,
+      2.84326171875
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "mode": "gate",
+  "result": "fail",
+  "settings": {
+    "build_profile": "release",
+    "ch_tls": true,
+    "merges_stopped_before_seed": true,
+    "pg_tls": false,
+    "serial_submit_to_checkpoint": true,
+    "timeout_s": 120,
+    "unsafe_local_experiment": true
+  },
+  "stage": "baseline_delivery",
+  "storage": {
+    "postgres_seed": {
+      "bytes": 49152,
+      "items_width": 3072,
+      "rows": 1,
+      "toast_heap_bytes": 8192
+    }
+  },
+  "timings": {
+    "bootstrap_s": 0.455376
+  },
+  "workload": {
+    "concurrent_backfill_budget_bytes": 200000000,
+    "items_bytes": 3072,
+    "lifecycle_keys": 1,
+    "max_transaction_rows": 1,
+    "mutation_transactions": 1,
+    "planned_deleted_keys": [],
+    "scale_reason": "",
+    "seed": "workload-v4-orders",
+    "seed_rows": 1,
+    "snapshot_chunk_rows": 256
+  }
+}
