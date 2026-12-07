@@ -103,6 +103,13 @@ def render(obs):
                   f"Waiting for ClickHouse delivery took another {t['delivery_wait_s']} seconds.", ""]
     if "s3_full_scan_s" in t:
         lines += [f"The full S3 scan with Python decoding took {t['s3_full_scan_s']} seconds during preflight.", ""]
+    if "sizing" in obs:
+        lines += ["| Probe seed rows | Bootstrap s | Baseline delivery s | Mutation catch-up s | History parts | Seed relation bytes |",
+                  "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for probe in obs["sizing"]["probes"]:
+            lines.append(f"| {probe['seed_rows']} | {probe['bootstrap_s']} | {probe['baseline_delivery_s']} | "
+                         f"{probe['catch_up_s']} | {probe['history_parts']} | {probe['postgres_seed_bytes']} |")
+        lines += [""]
     if "unchanged_toast_cells" in obs:
         lines += [f"History contained {obs['unchanged_toast_cells']} unchanged-TOAST cells.", ""]
     if obs.get("moments"):
@@ -122,8 +129,11 @@ def render(obs):
                 else:
                     lines.append(f"| {moment} | {style} | {m['state']} | — | — | — | — |")
         lines += ["", "See timings.json for first observed and warm samples, and storage.json for active parts, "
-                  "rows and bytes. Missing merge measurements mean the query lacked a verified overlap "
-                  "with an active merge on its own table.", ""]
+                  "rows and bytes."]
+        if "M2" in obs["moments"]:
+            lines += ["Missing merge measurements mean the query lacked a verified overlap with an active merge "
+                      "on its own table. The first merge-time scans ran concurrently."]
+        lines += [""]
     if obs["result"] == "fail":
         failure = obs.get("failure", {})
         lines += [f"The run stopped at `{obs['stage']}` with `{failure.get('type', 'run failure')}`. "

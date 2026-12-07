@@ -13,7 +13,7 @@ from article4_fixture import (
     BACKFILL_BUDGET, CANONICAL, CHUNK_ROWS, CODES, CONFIG, DDL, HISTORY, ITEMS_BYTES,
     PREREQUISITES, Fixture, check, hardware, seconds, wait_until,
 )
-from article4_packet import REPO, Packet, sha256
+from article4_packet import REPO, Packet, sha256, validator
 from article4_queries import (
     ORACLE_SQL, STATUS, canonical, compare, create_controls, digest, history_rows, key,
     matches, read_oracle, replay_controls, s3_rows, scope_and_seed_selector, toast_proof,
@@ -170,6 +170,8 @@ def run(fixture, packet, args):
         create_controls(fixture, packet)
     stage["stage"] = "mutation_and_catch_up"
     mutate(fixture, transactions, anchor, packet)
+    fixture.stop_connector()
+    stage["connector_exit_after_fence"] = fixture.connector.returncode
     stage["stage"] = "oracle"
     oracle_started = time.monotonic_ns()
     oracle = read_oracle(fixture)
@@ -233,6 +235,7 @@ def arguments():
     parser.add_argument("mode", choices=("gate", "probe", "full"))
     parser.add_argument("--packet", type=Path)
     parser.add_argument("--scale-reason", default="")
+    parser.add_argument("--sizing-probes", type=Path, nargs=2, metavar=("SMALL", "LARGE"))
     args = parser.parse_args()
     args.rows = int(os.getenv("BCDC_ARTICLE4_ROWS", "4096"))
     args.lifecycle = int(os.getenv("BCDC_ARTICLE4_LIFECYCLE_KEYS", "1000"))
@@ -250,6 +253,33 @@ def arguments():
     return args
 
 
+def sizing_evidence(paths, args):
+    summaries = []
+    for path in paths:
+        obs = validator.validate(path)
+        check(obs["mode"] == "probe" and obs["result"] == "pass", "sizing requires passing probes")
+        seed_rows = obs["workload"]["seed_rows"]
+        keys = obs["workload"]["lifecycle_keys"]
+        m1 = obs["storage"]["M1"]
+        timings = obs["timings"]
+        summaries.append({
+            "packet": path.name, "manifest_sha256": sha256(path / "manifest.json"),
+            "seed_rows": seed_rows, "lifecycle_keys": keys,
+            **{name: float(timings[name]) for name in (
+                "bootstrap_s", "baseline_delivery_s", "catch_up_s", "capture_wait_s",
+                "delivery_wait_s", "s3_full_scan_s",
+            )},
+            "postgres_seed_bytes": obs["storage"]["postgres_seed"]["bytes"],
+            "connector_allocated_bytes": m1["connector_allocated_bytes"],
+            "history_bytes": m1[HISTORY]["bytes"], "history_parts": m1[HISTORY]["parts"],
+            "free_bytes": obs["hardware_start"]["free_bytes"],
+        })
+    check(summaries[0]["seed_rows"] < summaries[1]["seed_rows"]
+          and summaries[0]["lifecycle_keys"] < summaries[1]["lifecycle_keys"],
+          "sizing probes must increase in seed rows and mutation scale")
+    return {"selected_seed_rows": args.rows, "selected_lifecycle_keys": args.lifecycle, "probes": summaries}
+
+
 def interrupt(signum, _frame):
     raise InterruptedError(f"received signal {signum}")
 
@@ -262,7 +292,8 @@ def main():
               if "schema" not in p.name]
     packet = Packet(args.packet, args.mode, [
         "TMPDIR=/var/tmp BCDC_ARTICLE4_ROWS=<rows> BCDC_ARTICLE4_LIFECYCLE_KEYS=<keys> "
-        f"scripts/e2e/article4_clickhouse.sh {args.mode} --packet <path>",
+        f"scripts/e2e/article4_clickhouse.sh {args.mode} --packet <path>"
+        + (" --sizing-probes <small> <large> --scale-reason <reason>" if args.sizing_probes else ""),
         "cargo build --locked --release --bin boring-cdc",
         "boring-cdc init --dry-run --json",
         "boring-cdc init --confirm --confirm-token <redacted> --json",
@@ -276,8 +307,12 @@ def main():
                               "merges_stopped_before_seed": True, "serial_submit_to_checkpoint": True}
     with tempfile.TemporaryDirectory(prefix="article4-", dir="/var/tmp") as tmp:
         fixture = Fixture(Path(tmp), packet, args.timeout)
+        started = time.monotonic()
         exit_code = 0
         try:
+            packet.obs["stage"] = "sizing"
+            if args.sizing_probes:
+                packet.obs["sizing"] = sizing_evidence(args.sizing_probes, args)
             run(fixture, packet, args)
             packet.obs["stage"] = "complete"
         except (Exception, KeyboardInterrupt) as error:
@@ -296,6 +331,7 @@ def main():
             if fixture.log.exists():
                 packet.obs["connector_codes"] = sorted(set(CODES.findall(fixture.log.read_text(errors="replace"))))
             packet.obs["hardware_end"] = hardware("/var/tmp")
+            packet.obs["timings"]["fixture_total_s"] = seconds(time.monotonic() - started)
             packet.obs.update(exit_code=exit_code, result="pass" if exit_code == 0 else "fail")
             packet.seal(fixture.sensitive)
     print(f"Article 4 {packet.obs['result']} at {packet.obs['stage']}. Packet {args.packet}", flush=True)

@@ -55,6 +55,18 @@ def analyst_result(name, rows):
     return [{"null_or_empty": sum(row["items"] in (None, "") for row in rows)}]
 
 
+def oracle_analyst_results(oracle):
+    rows = [{"id": k, "status": status, "amount_cents": amount, "items": None}
+            for k, (status, amount, _) in oracle.items()]
+    status, amount, md5 = oracle[1]
+    return {
+        "A1": analyst_result("A1", rows),
+        "A2": analyst_result("A2", rows),
+        "A3": [{"id": 1, "status": status, "amount_cents": amount, "items_md5": md5}],
+        "A4": [{"null_or_empty": sum(row[2] == items_hash("") for row in oracle.values())}],
+    }
+
+
 def storage(fixture, packet, moment, oracle_count):
     sql = f"""
 SELECT concat(database,'.',table) AS target, count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes,
@@ -129,8 +141,10 @@ def summarize(packet, moment, calls, oracle, deleted, overlap=None):
                       "warm_median_s": statistics.median(warm) if len(warm) == WARM_RUNS else None,
                       "warm_range_s": [min(warm), max(warm)] if warm else None,
                       "returned_rows": len(rows),
-                      "stable_outputs": all(sample["output_sha256"] == samples[0]["output_sha256"]
-                                            for sample in samples)}
+                      "all_sample_row_counts_match": all(sample["row_count"] == len(rows) for sample in samples)}
+            if name != "scan":
+                record["stable_outputs"] = all(sample["output_sha256"] == samples[0]["output_sha256"]
+                                               for sample in samples)
             if overlap is not None:
                 record["merge_overlaps"] = [overlap[sample["query_id"]] for sample in samples]
             timings[style][name] = record
@@ -146,10 +160,10 @@ def measure(fixture, packet, scope, moment, tasks, oracle, deleted, probe=False)
         for style, name in order:
             query_id = f"article4-{moment}-{style}-{name}-{repeat}"
             rows, elapsed = execute(fixture, scope, (style, name), query_id)
-            output_digest = digest(rows) if name != "scan" else len(rows)
+            output_digest = digest(rows) if name != "scan" else None
             previous = calls[(style, name)]
             previous.append({"rows": rows if not previous else None, "elapsed": elapsed,
-                             "query_id": query_id, "output_sha256": output_digest})
+                             "query_id": query_id, "row_count": len(rows), "output_sha256": output_digest})
     return summarize(packet, moment, calls, oracle, deleted)
 
 
@@ -169,25 +183,34 @@ def measure_merges(fixture, packet, scope, tasks, oracle, deleted):
         fixture.ch(f"SYSTEM START MERGES {table}")
         fixture.ch(f"OPTIMIZE TABLE {table} FINAL")
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(merged_tables) + 1) as pool:
+    def run_query(task, repeat):
+        style, name = task
+        query_id = f"article4-M2-{style}-{name}-{repeat}"
+        rows, elapsed = execute(fixture, scope, task, query_id)
+        return {
+            "rows": rows, "elapsed": elapsed, "query_id": query_id, "row_count": len(rows),
+            "output_sha256": digest(rows) if name != "scan" else None,
+        }
+
+    workers = len(merged_tables) + len(STYLES) + 1
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         watcher = pool.submit(poll_merges)
         futures = {table: pool.submit(optimize, table) for table in merged_tables}
         try:
             rng = random.Random(RANDOM_SEED)
+            scans = [(style, name) for style, name in tasks if name == "scan"]
+            rng.shuffle(scans)
+            first = {task: pool.submit(run_query, task, 0) for task in scans}
             for repeat in range(WARM_RUNS + 1):
                 order = list(tasks)
                 rng.shuffle(order)
-                if all(future.done() for future in futures.values()):
-                    break
-                for style, name in order:
-                    if futures[STYLES[style]].done():
+                for task in order:
+                    if repeat == 0 and task in first:
                         continue
-                    query_id = f"article4-M2-{style}-{name}-{repeat}"
-                    rows, elapsed = execute(fixture, scope, (style, name), query_id)
-                    calls[(style, name)].append({
-                        "rows": rows, "elapsed": elapsed, "query_id": query_id,
-                        "output_sha256": digest(rows) if name != "scan" else len(rows),
-                    })
+                    if not futures[STYLES[task[0]]].done():
+                        calls[task].append(run_query(task, repeat))
+            for task, future in first.items():
+                calls[task].insert(0, future.result())
             for future in futures.values():
                 future.result()
         finally:
@@ -220,11 +243,19 @@ def enforce_controls(packet, moment, result):
         if evidence is not None:
             gates[f"{moment}_{style}_oracle"] = passes = matches(evidence, items=style != "S2n")
             check(passes, f"{moment} {style} disagrees with PostgreSQL")
+        observed = result["styles"][style].get("analyst_results", {})
+        if style in {"S2", "S3"} and observed:
+            expected = packet.obs["oracle_analyst_results"]
+            gates[f"{moment}_{style}_analyst"] = passes = all(rows == expected[name]
+                                                              for name, rows in observed.items())
+            check(passes, f"{moment} {style} analyst result disagrees with PostgreSQL")
 
 
 def benchmark(fixture, packet, scope, oracle, deleted, probe):
     packet.obs["settings"].update(warm_runs=WARM_RUNS, random_order_seed=RANDOM_SEED,
-                                  client_timing="HTTPS request through consumed result")
+                                  client_timing="HTTPS request through consumed result",
+                                  m2_first_scans_concurrent=True)
+    packet.obs["oracle_analyst_results"] = oracle_analyst_results(oracle)
     tasks = query_tasks(packet)
     if probe:
         tasks = [("S2", "scan"), ("S2n", "scan")]

@@ -300,7 +300,7 @@ FROM public.orders
     def alive(self):
         check(self.connector.poll() is None, f"connector exited with {self.connector.returncode}")
 
-    def close(self):
+    def stop_connector(self):
         if self.connector and self.connector.poll() is None:
             self.connector.terminate()
             try:
@@ -308,6 +308,9 @@ FROM public.orders
             except subprocess.TimeoutExpired:
                 self.connector.kill()
                 self.connector.wait()
+
+    def close(self):
+        self.stop_connector()
         failures = []
         for container in reversed(self.containers):
             result = subprocess.run(["docker", "rm", "-fv", container], capture_output=True, text=True)
