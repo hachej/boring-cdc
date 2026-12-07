@@ -75,11 +75,13 @@ def render(obs):
             lines += ["", f"The run stopped at `{obs['stage']}`. See observation.json for the failure."]
         return "\n".join(lines) + "\n"
 
-    lines = ["# ClickHouse destination evidence", "", f"Run result: **{obs['result']}**.", "",
-             "The generation was made live by the test through a fixture selector because the product "
-             "has no promotion controller yet. Both controls are test fixtures and neither is Estuary. "
-             "C-full models an upstream fill and C-naive models the obvious way of writing a patch as "
-             "a replacement row. S1 is a stale-read diagnostic.", ""]
+    lines = ["# ClickHouse destination evidence", "", f"Run result **{obs['result']}**.", ""]
+    if "scope" in obs:
+        lines += ["The test made the generation live through a fixture selector because the product "
+                  "has no promotion controller yet.", ""]
+    lines += ["Both controls are synthetic test fixtures. Estuary was outside this experiment. "
+              "C-full models an upstream fill. C-naive models the obvious way of writing a patch as "
+              "a replacement row. S1 is a stale-read diagnostic.", ""]
     if "seed_rows" in obs["workload"]:
         w = obs["workload"]
         lines += [f"The fixture seeded {w['seed_rows']} orders with {w['items_bytes']}-byte items "
@@ -94,14 +96,21 @@ def render(obs):
     if "capture_s" in t:
         lines += [f"The last mutation reached durable capture {t['capture_s']} seconds after the first "
                   f"mutation submission. The destination checkpoint reached it after {t['catch_up_s']} "
-                  f"seconds, including {t['delivery_tail_s']} seconds after capture.", ""]
+                  f"seconds. The fixture waited for each checkpoint before submitting the next transaction.", ""]
+    if "capture_wait_s" in t:
+        lines += [f"Waiting for PostgreSQL commits took {t['source_commit_wait_s']} seconds in total. "
+                  f"Waiting for durable capture took {t['capture_wait_s']} seconds after those commits. "
+                  f"Waiting for ClickHouse delivery took another {t['delivery_wait_s']} seconds.", ""]
+    if "s3_full_scan_s" in t:
+        lines += [f"The full S3 scan with Python decoding took {t['s3_full_scan_s']} seconds during preflight.", ""]
     if "unchanged_toast_cells" in obs:
         lines += [f"History contained {obs['unchanged_toast_cells']} unchanged-TOAST cells.", ""]
     if obs.get("moments"):
         lines += ["Correctness compares keyed rows with PostgreSQL. Wrong values count rows per key, "
                   "so duplicates can contribute. S0 reports raw canonical scan latency only. "
                   "S3 runs the unmodified canonical SQL and decodes and evaluates the analyst queries "
-                  "in Python. Warm samples use randomized execution order and existing cache state.", "",
+                  "in Python. The preflight had already queried history. Warm samples use randomized execution "
+                  "order and existing cache state.", "",
                   "| Moment | Style | Rows | Duplicate rows | Deleted rows | Wrong non-TOAST | Wrong items |",
                   "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
         for moment, results in obs["moments"].items():
@@ -116,5 +125,7 @@ def render(obs):
                   "rows and bytes. Missing merge measurements mean the query lacked a verified overlap "
                   "with an active merge on its own table.", ""]
     if obs["result"] == "fail":
-        lines += [f"The run stopped at `{obs['stage']}`. See observation.json for the failure.", ""]
+        failure = obs.get("failure", {})
+        lines += [f"The run stopped at `{obs['stage']}` with `{failure.get('type', 'run failure')}`. "
+                  "The failure detail is in observation.json.", ""]
     return "\n".join(lines).rstrip() + "\n"
