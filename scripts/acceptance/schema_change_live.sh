@@ -6,14 +6,15 @@ export TMPDIR=/var/tmp
 started=$SECONDS
 work=$(mktemp -d /var/tmp/schema-change-live.XXXXXX)
 project="schema-change-$RANDOM-$$"
-port=$((55000 + $$ % 500))
 runtime_pid=
 cleanup() {
   [[ -z "$runtime_pid" ]] || kill -KILL "$runtime_pid" >/dev/null 2>&1 || true
   docker compose -p "$project" -f compose.yaml -f "$work/override.yml" down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 stop_bounded() {
   local child=$1 signal=$2 label=$3 deadline
   kill -"$signal" "$child"
@@ -30,7 +31,15 @@ stop_bounded() {
   wait "$child"
 }
 
-printf 'schema-change-postgres-%s\n' "$project" >"$work/postgres_password"
+if [[ -n ${M2_SCHEMA_CREDENTIALS_FILE:-} ]]; then
+  mapfile -t credentials <"$M2_SCHEMA_CREDENTIALS_FILE"
+  [[ ${#credentials[@]} == 5 ]]
+  for credential in "${credentials[@]}"; do [[ "$credential" =~ ^[0-9a-f]{48}$ ]]; done
+else
+  credentials=()
+  for _ in {1..5}; do credentials+=("$(openssl rand -hex 24)"); done
+fi
+printf '%s\n' "${credentials[0]}" >"$work/postgres_password"
 chmod 600 "$work/postgres_password"
 export BORING_CDC_POSTGRES_PASSWORD_FILE="$work/postgres_password"
 export PGPASSWORD
@@ -38,17 +47,21 @@ PGPASSWORD=$(cat "$BORING_CDC_POSTGRES_PASSWORD_FILE")
 cat >"$work/override.yml" <<YAML
 services:
   postgres:
-    ports: ["127.0.0.1:${port}:5432"]
+    ports: ["127.0.0.1::5432"]
 YAML
 docker compose -p "$project" -f compose.yaml -f "$work/override.yml" up -d --wait postgres >/dev/null
+port=$(docker compose -p "$project" -f compose.yaml -f "$work/override.yml" port postgres 5432)
+port=${port##*:}
 psqlc() { docker compose -p "$project" -f compose.yaml -f "$work/override.yml" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U boring_cdc -d boring_cdc "$@"; }
 version=$(psqlc -Atqc 'show server_version')
 [[ "$version" == 17.6* ]]
 
-admin_credential='admin-schema-change'
-runtime_credential='runtime-schema-change'
-control_credential='control-schema-change'
-application_credential='application-schema-change'
+admin_credential=${credentials[1]}
+runtime_credential=${credentials[2]}
+control_credential=${credentials[3]}
+application_credential=${credentials[4]}
+seed_rows=${M2_SCHEMA_SEED_ROWS:-0}
+[[ "$seed_rows" =~ ^[0-9]{1,5}$ ]]
 cargo build --quiet --locked --bin boring-cdc
 binary="$PWD/target/debug/boring-cdc"
 admin_dsn=postgresql:"//boring_cdc_admin:${admin_credential}@127.0.0.1:${port}/boring_cdc?sslmode=disable"
@@ -57,7 +70,7 @@ export PG_CONTROL=postgresql:"//boring_cdc_control_writer:${control_credential}@
 export CH_RUNTIME='https://unused.invalid'
 
 reset_source() {
-  local scenario=$1
+  local scenario=$1 status_port metrics_port
   [[ -z "$runtime_pid" ]] || { stop_bounded "$runtime_pid" TERM "$scenario-runtime" || true; runtime_pid=; }
   psqlc -qc "select pg_drop_replication_slot('boring_slot') where exists (select 1 from pg_replication_slots where slot_name='boring_slot')"
   psqlc -qc 'drop publication if exists boring_publication; drop schema if exists boring_cdc_control cascade; drop table if exists public.orders cascade'
@@ -65,8 +78,16 @@ reset_source() {
   mkdir -p "$work/run/state/spool" "$work/run/state/tmp" "$work/run/archive/root"
   chmod 700 "$work/run" "$work/run/state" "$work/run/state/spool" "$work/run/archive" "$work/run/archive/root"
   cp tests/fixtures/m1_config/representative.toml "$work/run/boring-cdc.toml"
-  sed -i -e "s/127.0.0.1:8787/127.0.0.1:$((62000 + $$ % 1000))/" \
-    -e "s/127.0.0.1:8788/127.0.0.1:$((63000 + $$ % 1000))/" "$work/run/boring-cdc.toml"
+  read -r status_port metrics_port < <(python3 - <<'PY'
+import socket
+with socket.socket() as a, socket.socket() as b:
+    for sock in (a, b):
+        sock.bind(("127.0.0.1", 0))
+    print(a.getsockname()[1], b.getsockname()[1])
+PY
+  )
+  sed -i -e "s/127.0.0.1:8787/127.0.0.1:$status_port/" \
+    -e "s/127.0.0.1:8788/127.0.0.1:$metrics_port/" "$work/run/boring-cdc.toml"
   if [[ -n ${M2_SCHEMA_SAFE_STOP_OUT:-} || -n ${M2_SCHEMA_UNMATCHED_EOF_OUT:-} ]]; then
     sed -i 's/heartbeat_cadence_ms = 5000/heartbeat_cadence_ms = 300000/' "$work/run/boring-cdc.toml"
   fi
@@ -106,6 +127,13 @@ start_runtime() {
 commit_order() {
   local key=$1 value=$2 extra=${3:-}
   psqlc -qc "begin; set local role boring_cdc_app; insert into public.orders(id,total${extra:+,note}) values(${key},${value}${extra:+,${extra}}); commit"
+}
+seed_source() {
+  (( seed_rows > 0 )) || return 0
+  psqlc -qc "begin; set local role boring_cdc_app;
+    insert into public.orders(id,total) select n + 1000, n from generate_series(1,$seed_rows) n;
+    commit"
+  wait_for_journal_key "$((1000 + seed_rows))"
 }
 wait_for_journal_key() {
   local key=$1 deadline=$((SECONDS+30))
@@ -234,6 +262,7 @@ PY
 run_nullable() {
   reset_source nullable
   start_runtime nullable
+  seed_source
   commit_order 101 101.25
   wait_for_journal_key 101
   psqlc -Atqc "select xmin::text||'|'||id::text from public.orders order by id" >"$work/nullable-oracle.txt"
@@ -242,10 +271,12 @@ run_nullable() {
   wait_for_schema_stop nullable
   verify_fail_closed nullable 102
   verify_stable_stop nullable 103 103.25 "'later-value'"
+  export_capture_case nullable
 }
 run_incompatible() {
   reset_source incompatible
   start_runtime incompatible
+  seed_source
   commit_order 201 201.25
   wait_for_journal_key 201
   psqlc -Atqc "select xmin::text||'|'||id::text from public.orders order by id" >"$work/incompatible-oracle.txt"
@@ -254,6 +285,25 @@ run_incompatible() {
   wait_for_schema_stop incompatible
   verify_fail_closed incompatible 202
   verify_stable_stop incompatible 203 "'later-value'"
+  export_capture_case incompatible
+}
+
+export_capture_case() {
+  [[ -n ${M2_SCHEMA_CASE_OUT:-} ]] || return 0
+  local scenario=$1
+  mkdir -p "$M2_SCHEMA_CASE_OUT"
+  cp -f "$work/${scenario}-result.json" "$M2_SCHEMA_CASE_OUT/"
+  (cd "$work/run"; "$binary" status --json) | python3 -c '
+import json, sys
+status = json.load(sys.stdin)
+data = status["data"]
+capture = [
+    {key: failure[key] for key in ("failure_class", "attempt", "retry_armed")}
+    for failure in data["failures"] if failure["component"] == "capture"
+]
+assert capture and capture[0]["retry_armed"]
+print(json.dumps({"code": status["code"], "freshness": data["freshness"], "capture_failures": capture}))
+' >"$M2_SCHEMA_CASE_OUT/${scenario}-status.json"
 }
 
 if [[ -z ${M2_SCHEMA_UNMATCHED_EOF_OUT:-} ]]; then
