@@ -51,3 +51,23 @@ The older `scripts/e2e/m1_cli_contract.sh` exited 1 when it expected `init --dry
 The generated DDL bakes in the capture epoch and the verified relation fingerprint. A new epoch needs fresh DDL. It follows the live generation within the pinned epoch and refuses unknown schema fingerprints. The experiment leaves production promotion and schema evolution to their existing owners.
 
 I built the base commit in a temporary directory and ran its own binary with `init --dry-run`. It reproduced the legacy shell probe's failed assertion, with exit 4, empty standard output and a different standard-error prefix. The unchanged `scripts/e2e/m4_clickhouse_wire.sh` exited 0, including live object inspection, restart readback and rejection of a missing view and conflicting selector. Formatting and Clippy also exited 0.
+
+## Review round 1
+
+I added the contradictory-OID fixture case first. The first attempt failed to build because the shared Cargo target still held the earlier comparison build of the base binary. After forcing Cargo to rebuild the library from this worktree, the fixture reached the bad cell and exited 1. Its full read had accepted the cell tagged as text even though it held an eight-byte integer.
+
+I moved the fingerprint check off the windowed deduplication query and into the same scoped history scan as the new cell checks. The check uses the captured column IDs and OIDs. It decodes fixed-width values to check their byte count and accepts only zero or one for booleans. The existing scalar guard still runs independently of the analyst's projection and key filter.
+
+The first restricted-account run stopped on ClickHouse syntax error 62. The pinned server requires one grant target per statement. I split the grants and verified that the runtime account could insert history and lacked view-creation and selector-insert privileges. I also checked completed history inserts under the runtime username in the query log. An independent reader account runs the view checks.
+
+The generation-switch fixture initially failed with error 206 because ClickHouse requires an alias for the joined `numbers(2)` table function. After I added the alias, both generations matched the oracle. The next fault check still accepted the bad OID. I isolated that in ClickHouse 25.8.2.29: a scoped `EXISTS` using the selected-generation CTE returned 0 over a row that the same scoped `count()` found. The guard now uses a direct scoped count. The fault fixture also verifies what it injected before attempting any view query.
+
+The direct count then refused generation 2 on its first read. The fixture had used ClickHouse's `reinterpretAsString` to build its synthetic bigint cells. The pinned server stripped trailing zero bytes from the little-endian inputs, leaving two bytes for 1700 and 2000 before reversal. I verified that `reinterpretAsFixedString` preserved all eight bytes, then used it for the fixture's synthetic encoding.
+
+The original fixture had one update per transaction and two generations with identical expected rows. I added two PostgreSQL updates to the same key in one transaction. Raw history showed one LSN and two transaction ordinals, and the final amount was -4321. A separate pair in generation 2 shares the earlier source-order fields and has mutation ordinals 0 and 1. Its earlier event ID sorts higher, so the final amount of 2000 proves the later mutation ordinal wins. Its earlier note was explicitly non-NULL. The later `absent_for_schema` cell cleared it, and the existing view returned NULL after the selector switched generations. The Python oracle now checks integer widths as well as OIDs.
+
+The final pinned fixture rejected a contradictory OID under the expected fingerprint, a short bigint, an invalid boolean byte, and a mismatched fingerprint. The existing payload, TOAST, and selector cases also passed. Each fault was checked with a full read, a count, and point lookups on the affected key, an unaffected key, and a missing key.
+
+The previous fingerprint check scanned the windowed deduplication query. The replacement reads the scoped history alongside the cell checks. The point lookup still pays the integrity checks for the selected data. In one successful fixture run, the tagged `article4_views.count` query reported 60 read rows, 5,798,882 bytes of memory, and 338 ms. `article4_views.point_lookup` reported 60 read rows, 5,691,030 bytes, and 284 ms. Both queries returned their expected results and the figures came from their completed `system.query_log` entries.
+
+`cargo test --locked --lib article4_views`, `scripts/e2e/article4_views.sh`, `cargo fmt --check`, and `cargo clippy --locked --all-targets` each exited 0.

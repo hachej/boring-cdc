@@ -1,4 +1,4 @@
-"""Compare the typed view with PostgreSQL and the canonical ClickHouse query."""
+"""Compare the typed view with fixture expectations and the canonical ClickHouse query."""
 
 import json
 import sys
@@ -8,6 +8,7 @@ from article3_bootstrap_oracle import decode_cell
 
 COLUMNS = dict(id=20, amount_cents=20, status=25, items=25, note=25,
                small=21, medium=23, label=1043, paid=16)
+INTEGER_WIDTHS = {20: 8, 21: 2, 23: 4}
 
 
 def rows(path):
@@ -24,7 +25,8 @@ def decoded_row(row):
             values[name] = None
             continue
         raw = decode_cell(cell, oid)
-        if oid in (20, 21, 23):
+        if oid in INTEGER_WIDTHS:
+            assert len(raw) == INTEGER_WIDTHS[oid], name
             values[name] = int.from_bytes(raw, "big", signed=True)
         elif oid == 16:
             assert raw in (b"\x00", b"\x01")
@@ -36,15 +38,15 @@ def decoded_row(row):
 
 
 def main():
-    postgres = rows(sys.argv[1])
+    expected_rows = rows(sys.argv[1])
     canonical = sorted(map(decoded_row, rows(sys.argv[2])), key=lambda row: row["id"])
     view = rows(sys.argv[3])
-    assert [row["id"] for row in postgres] == [-7, 4, 12]
+    assert [row["id"] for row in expected_rows] == [-7, 4, 12]
     assert [row["id"] for row in view] == [-7, 4, 12]
-    for expected, decoded, typed in zip(postgres, canonical, view, strict=True):
+    for expected, decoded, typed in zip(expected_rows, canonical, view, strict=True):
         assert expected == decoded == typed, expected["id"]
-    assert view[0]["amount_cents"] == -4321 and view[0]["items"] == "é" * 6000
-    assert view[0]["note"] is None and view[1]["note"] == ""
+    assert view[0]["items"] == "é" * 6000
+    assert view[1]["note"] == "" and view[2]["note"] is None
     assert view[1]["small"] == -32768 and view[1]["medium"] == -2147483648
     assert view[1]["label"] == "漢字" and view[1]["paid"] is False
     assert view[2]["items"] == "fresh items" and view[2]["label"] == "" and view[2]["paid"] is True
