@@ -211,6 +211,10 @@ pub fn generate_current_views(tables: &[Table], capture: &CaptureSchema) -> Resu
                 "invalid captured schema fingerprint for {relation_name}"
             ));
         }
+        let column_oids = columns
+            .iter()
+            .map(|column| column.type_oid)
+            .collect::<Vec<_>>();
         let mut selections = Vec::new();
         let mut aliases = Vec::new();
         for (index, column) in columns.into_iter().enumerate() {
@@ -250,7 +254,12 @@ pub fn generate_current_views(tables: &[Table], capture: &CaptureSchema) -> Resu
             ));
         }
 
-        let query = guarded_query(capture.epoch, logical_fingerprint, version.fingerprint())?;
+        let query = guarded_query(
+            capture.epoch,
+            logical_fingerprint,
+            version.fingerprint(),
+            &column_oids,
+        )?;
         views.push(format!(
             "CREATE VIEW bench.{} AS\nSELECT\n    {}\nFROM (\n    SELECT\n        {}\n    FROM (\n{query}\n    ) AS current\n) AS cells;\n",
             quote_identifier(&view_name),
@@ -265,9 +274,38 @@ fn quote_identifier(name: &str) -> String {
     format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
 }
 
-fn guarded_query(epoch: u64, table: Fingerprint, schema: Fingerprint) -> Result<String, String> {
+fn guarded_query(
+    epoch: u64,
+    table: Fingerprint,
+    schema: Fingerprint,
+    column_oids: &[u32],
+) -> Result<String, String> {
     let table = lower_hex(table);
     let schema = lower_hex(schema);
+    let oids = column_oids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let column_count = column_oids.len();
+    let history_guard = format!(
+        "throwIf((
+            SELECT count() FROM boring_cdc.event_history_v1
+            WHERE capture_epoch=toUInt64({epoch})
+              AND generation=(SELECT generation FROM selected)
+              AND logical_table_id=toFixedString('{table}', 64)
+              AND (relation_schema_fingerprint!='{schema}' OR arrayExists(
+                  cell -> cell.2='explicit_value' AND (
+                      cell.1>={column_count} OR cell.3!=arrayElement([{oids}], toUInt64(cell.1)+1)
+                      OR multiIf(
+                          cell.3=16, tryBase64URLDecode(cell.5) NOT IN (unhex('00'), unhex('01')),
+                          cell.3 IN (20, 21, 23), length(tryBase64URLDecode(cell.5))!=transform(cell.3, [20, 21, 23], [8, 2, 4], 0),
+                          false
+                      )
+                  ), columns
+              ))
+        )>0 OR "
+    );
     let query = current_state_query().trim().trim_end_matches(';');
     let query = query
         .strip_suffix(" ORDER BY canonical_key")
@@ -285,12 +323,7 @@ fn guarded_query(epoch: u64, table: Fingerprint, schema: Fingerprint) -> Result<
             "WHERE latest_mutation.1",
             "WHERE (SELECT ok FROM guard)=0 AND latest_mutation.1".into(),
         ),
-        (
-            "throwIf(",
-            format!(
-                "throwIf((SELECT count() FROM dedup WHERE relation_schema_fingerprint!='{schema}')>0 OR "
-            ),
-        ),
+        ("throwIf(", history_guard),
     ] {
         if query.matches(from).count() != 1 {
             return Err(format!("canonical query clause changed: {from}"));
@@ -438,6 +471,7 @@ mod tests {
             )));
         }
         assert!(sql.contains("WHERE (SELECT ok FROM guard)=0"));
+        assert!(sql.contains("cell.3!=arrayElement([20,20,21,23,25,1043,16]"));
         assert!(!sql.contains("{capture_epoch:"));
         assert!(!sql.contains("{logical_table_id:"));
     }
