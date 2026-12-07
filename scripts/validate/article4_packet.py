@@ -19,7 +19,7 @@ SECRET = re.compile(
     r"(?:password|passwd|secret|api[_-]?key|confirm[_-]?token)[\"']?\s*[=:]\s*"
     r"[\"']?[a-z0-9_./+-]{8,})"
 )
-NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.]|,\d)")
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\w|,\d)")
 
 
 def require(condition, message):

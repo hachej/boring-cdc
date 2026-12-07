@@ -84,7 +84,7 @@ class Fixture:
         self.pg_port = None
 
     def redact(self, content):
-        for secret in self.sensitive:
+        for secret in sorted(self.sensitive, key=len, reverse=True):
             content = content.replace(secret, "<redacted>")
         return content
 
