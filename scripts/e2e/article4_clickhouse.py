@@ -227,6 +227,8 @@ def phase_deadlines(args, transaction_count):
 
 
 def run(fixture, packet, args):
+    from article4_benchmark import QUERY_SETTINGS, benchmark, collect_profiles, query_failure, storage, verify_view
+
     stage = packet.obs
     transactions, deleted, toast_keys = transaction_plan(args.rows, args.lifecycle, args.batch_rows, args.mode)
     packet.sql["PostgreSQL oracle, after terminal commit"] = ORACLE_SQL
@@ -246,7 +248,10 @@ def run(fixture, packet, args):
     stage["stage"] = "disk_preflight"
     fixture.disk_preflight()
     stage["stage"] = "build"
-    fixture.command(["cargo", "build", "--locked", "--release", "--bin", "boring-cdc"],
+    build = ["cargo", "build", "--locked", "--release", "--bin", "boring-cdc"]
+    if args.s3_view == "generated":
+        build += ["--example", "article4_views"]
+    fixture.command(build,
                     timeout=fixture.deadlines["build_s"])
     packet.manifest["tools"]["binary_sha256"] = sha256(fixture.binary)
     stage["stage"] = "provision"
@@ -303,18 +308,30 @@ ORDER BY name
     expected_key = 1 if args.mode == "gate" else args.rows
     tracker = HistoryEvidence(packet, toast_keys, expected_key)
     raw_sample = None
+    cross_check_id = "article4-preflight-S0"
 
     def canonical_rows():
         nonlocal raw_sample
-        for row in canonical(fixture, scope, max_threads=4, max_bytes_before_external_sort=268435456,
-                             max_bytes_before_external_group_by=268435456):
+        for row in canonical(fixture, scope, query_id=cross_check_id, **QUERY_SETTINGS):
             if key(row) == 1:
                 raw_sample = row
             yield row
 
     stage["stage"] = "s3_oracle"
+    stage["settings"]["query_settings"] = QUERY_SETTINGS
     start = time.monotonic()
-    outcome, _, _, example = scan_state(s3_rows(canonical_rows()), oracle, deleted, sample_key=1)
+    try:
+        outcome, _, _, example = scan_state(s3_rows(canonical_rows()), oracle, deleted, sample_key=1)
+    except Exception as error:
+        record = {"query_id": cross_check_id, "verified": False, "elapsed_s": seconds(time.monotonic() - start),
+                  "failure": query_failure(fixture, error)}
+        stage["timed_query_results"] = {cross_check_id: record}
+        stage["query_failures"] = [cross_check_id]
+        try:
+            collect_profiles(fixture, packet, stage["timed_query_results"])
+        except Exception as profile_error:
+            stage["query_profile_failure"] = query_failure(fixture, profile_error)
+        raise
     stage["timings"]["s3_full_scan_s"] = seconds(time.monotonic() - start)
     gates["known_key_from_unmodified_canonical"] = raw_sample is not None
     check(gates["known_key_from_unmodified_canonical"], "known key missing from unmodified canonical query")
@@ -328,9 +345,10 @@ ORDER BY name
         for _ in history:
             pass
         tracker.verify(oracle)
+        stage["stage"] = "generated_view_gate"
+        fixture.ch("CREATE DATABASE bench")
+        verify_view(fixture, packet, scope, oracle, deleted, outcome, args.s3_view)
         return
-
-    from article4_benchmark import benchmark, storage
 
     stage["stage"] = "control_replay"
     check(gates["conflict_preflights"], "control replay requires both conflict preflights")
@@ -364,10 +382,10 @@ ORDER BY name
                   lambda signature: spool.execute("SELECT 1 FROM visible WHERE signature=?", (signature,)).fetchone(),
                   args.s3_view)
         stage["timings"]["benchmark_s"] = seconds(time.monotonic() - begin)
-        gates["naive_wrong_items_keys_match"] = all(
-            item.get("predicted_items_keys_match") is True
-            for name, item in stage["timed_query_results"].items() if "-S2n-scan-" in name
-        )
+        naive_proofs = [item.get("predicted_items_keys_match")
+                        for name, item in stage["timed_query_results"].items()
+                        if "-S2n-scan-" in name and item["verified"]]
+        gates["naive_wrong_items_keys_match"] = bool(naive_proofs) and all(naive_proofs)
         check(gates["naive_wrong_items_keys_match"], "naive wrong-items key set gate failed")
 
 
@@ -381,9 +399,9 @@ def arguments():
     args = parser.parse_args()
     args.rows = int(os.getenv("BCDC_ARTICLE4_ROWS", "200000" if args.mode == "full" else "20000"))
     args.lifecycle = int(os.getenv("BCDC_ARTICLE4_LIFECYCLE_KEYS", "40000" if args.mode == "full" else "4000"))
-    args.s3_view = args.s3_view or ("generated" if args.mode == "full" else "probe-sql")
-    if args.mode == "full" and (args.s3_view != "generated" or not (REPO / "examples/article4_views.rs").is_file()):
-        parser.error("article-scale full mode requires the merged article4_views example")
+    args.s3_view = args.s3_view or ("probe-sql" if args.mode == "probe" else "generated")
+    if args.mode in {"gate", "full"} and args.s3_view != "generated":
+        parser.error("gate and full modes require the generated article4_views view")
     args.batch_rows = int(os.getenv("BCDC_ARTICLE4_BATCH_ROWS", "500"))
     if args.mode == "gate":
         args.rows, args.lifecycle, args.batch_rows = 1, 1, 1
@@ -437,7 +455,7 @@ def record_rates_and_projection(obs):
         "mutation_events_per_s": round(events / t["catch_up_s"], 3),
         "mutation_delivery_wait_events_per_s": round(events / t["delivery_wait_s"], 3),
     }
-    if obs["mode"] != "probe":
+    if obs["mode"] != "probe" or "benchmark_s" not in t:
         return
     target_rows, target_events = 200_000, 137_004
     row_scale = target_rows / seed
@@ -467,13 +485,16 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     inputs = [p.relative_to(REPO).as_posix() for p in (REPO / "scripts/e2e").glob("article4_*")
               if "schema" not in p.name]
+    if args.s3_view == "generated":
+        inputs.extend(["examples/article4_views.rs", "src/article4_views.rs"])
     transactions, _, _ = transaction_plan(args.rows, args.lifecycle, args.batch_rows, args.mode)
     deadlines = phase_deadlines(args, len(transactions))
     packet = Packet(args.packet, args.mode, [
         "TMPDIR=/var/tmp BCDC_ARTICLE4_ROWS=<rows> BCDC_ARTICLE4_LIFECYCLE_KEYS=<keys> "
         f"scripts/e2e/article4_clickhouse.sh {args.mode} --packet <path> --s3-view {args.s3_view}"
         + (" --sizing-probes <small> <large> --scale-reason <reason>" if args.sizing_probes else ""),
-        "cargo build --locked --release --bin boring-cdc",
+        "cargo build --locked --release --bin boring-cdc"
+        + (" --example article4_views" if args.s3_view == "generated" else ""),
         "boring-cdc init --dry-run --json",
         "boring-cdc init --confirm --confirm-token <redacted> --json",
         "boring-cdc run --bootstrap",
@@ -481,6 +502,8 @@ def main():
         "ClickHouse HTTPS <SQL and scope parameters>",
     ], sorted([*inputs, CONFIG, DDL, CANONICAL, PREREQUISITES, "scripts/validate/article4_packet.py"]))
     packet.obs["hardware_start"] = hardware("/var/tmp")
+    if args.mode in {"gate", "full"}:
+        packet.obs["report_format"] = 2
     reference = deadline_reference(args.mode)
     packet.obs["settings"] = {"deadlines_s": deadlines, "deadline_reference": reference.name,
                               "deadline_reference_manifest_sha256": sha256(reference / "manifest.json"),
@@ -492,6 +515,8 @@ def main():
         started = time.monotonic()
         exit_code = 0
         try:
+            if args.mode == "full":
+                fixture.monitor_docker_starts()
             packet.obs["stage"] = "sizing"
             if args.sizing_probes:
                 packet.obs["sizing"] = sizing_evidence(args.sizing_probes, args)
@@ -506,6 +531,12 @@ def main():
             packet.obs["failure"] = {"type": type(error).__name__, "detail": message}
             print(f"{packet.obs['stage']}: {message}", flush=True)
         finally:
+            isolated = fixture.finish_docker_monitor()
+            if not isolated:
+                packet.obs["gates"]["isolated_docker_run"] = False
+                exit_code = 1
+            elif args.mode == "full":
+                packet.obs["gates"]["isolated_docker_run"] = True
             failed_cleanup = fixture.close()
             if failed_cleanup:
                 packet.obs["cleanup_failures"] = failed_cleanup
@@ -515,7 +546,7 @@ def main():
             packet.obs["hardware_end"] = hardware("/var/tmp")
             packet.obs["timings"]["fixture_total_s"] = seconds(time.monotonic() - started)
             packet.obs.update(exit_code=exit_code, result="pass" if exit_code == 0 else "fail")
-            if exit_code == 0 and args.mode != "gate":
+            if args.mode != "gate" and "catch_up_s" in packet.obs["timings"]:
                 record_rates_and_projection(packet.obs)
             packet.seal(fixture.sensitive)
     print(f"Article 4 {packet.obs['result']} at {packet.obs['stage']}. Packet {args.packet}", flush=True)

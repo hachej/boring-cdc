@@ -85,6 +85,7 @@ class Fixture:
         self.ssl = None
         self.endpoint = None
         self.pg_port = None
+        self.docker_monitor = None
 
     def redact(self, content):
         for secret in sorted(self.sensitive, key=len, reverse=True):
@@ -170,6 +171,32 @@ class Fixture:
         else:
             check(all(v["free_bytes"] >= v["required_bytes"] for v in volumes.values()),
                   "insufficient Docker or journal disk space")
+
+    def monitor_docker_starts(self):
+        baseline = self.docker("ps", "--format", "{{.ID}}").splitlines()
+        self.packet.obs["docker_isolation"] = {"preexisting_running_containers": len(baseline)}
+        with (self.work / "docker-starts").open("w") as log:
+            self.docker_monitor = subprocess.Popen(
+                ["docker", "events", "--since", str(time.time()), "--filter", "type=container",
+                 "--filter", "event=start", "--format", "{{.Actor.Attributes.name}}"],
+                stdout=log, stderr=subprocess.DEVNULL, env=self.env,
+            )
+
+    def finish_docker_monitor(self):
+        if self.docker_monitor is None:
+            return True
+        running = self.docker_monitor.poll() is None
+        if running:
+            self.docker_monitor.terminate()
+            self.docker_monitor.wait(timeout=10)
+        starts = (self.work / "docker-starts").read_text().splitlines()
+        external = sum(name not in self.containers for name in starts)
+        self.packet.obs["docker_isolation"].update(
+            monitor_running_at_end=running,
+            fixture_container_starts=len(starts) - external,
+            external_container_starts=external,
+        )
+        return running and external == 0
 
     def provision(self):
         pg_password = self.work / "pg-password"

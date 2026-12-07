@@ -50,8 +50,8 @@ def scope_parameters(scope):
     return {"param_capture_epoch": scope["capture_epoch"], "param_logical_table_id": scope["logical_table_id"]}
 
 
-def canonical(ch, scope, **settings):
-    return ch.iter_rows(CANONICAL_SQL, params={**scope_parameters(scope), **settings})
+def canonical(ch, scope, *, query_id=None, **settings):
+    return ch.iter_rows(CANONICAL_SQL, params={**scope_parameters(scope), **settings}, query_id=query_id)
 
 
 def s3_rows(rows):
