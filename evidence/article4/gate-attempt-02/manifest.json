@@ -1,0 +1,47 @@
+{
+  "command_templates": [
+    "TMPDIR=/var/tmp BCDC_ARTICLE4_ROWS=<rows> BCDC_ARTICLE4_LIFECYCLE_KEYS=<keys> scripts/e2e/article4_clickhouse.sh gate --packet <path>",
+    "cargo build --locked --release --bin boring-cdc",
+    "boring-cdc init --dry-run --json",
+    "boring-cdc init --confirm --confirm-token <redacted> --json",
+    "boring-cdc run --bootstrap",
+    "psql <fixture SQL>",
+    "ClickHouse HTTPS <SQL and scope parameters>"
+  ],
+  "files": {
+    "README.md": "0fc89659f83533d25328208cc76c3dd761f5f4450e9d61a72d4ebc02dd8ad7de",
+    "observation.json": "851d0ddb00da40216dd1ecaead57ad8ffe0516247578da674919b9040f62b9f9",
+    "queries.sql": "ad0f55231217cd4852b3b971524c47f0de247d3989956737f93e3d1322ec981c",
+    "samples/index.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "storage.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "timings.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "workload.json": "e648c4ccc18d3b5896719c635d8999d28859472bf3fa5e51aeaf655e57111793"
+  },
+  "git_commit": "fd4b5e55a68b70700dad4885072612d95d72f4a3",
+  "images": {
+    "docker.io/clickhouse/clickhouse-server:25.8.2.29": {
+      "local_image_id": "sha256:c343dfffd629bc749828ab992318ae90311a85b8ed7bc61eb648174b815aca2b",
+      "pinned_reference": "docker.io/clickhouse/clickhouse-server:25.8.2.29@sha256:74c213b4d4cb4854c2497694df0c2d153c041003eadbb0457ae62c28cb8d723f"
+    },
+    "docker.io/library/postgres:17.6": {
+      "local_image_id": "sha256:50903ccdcab597707a1f61c7ae016a06b0b548da53a6f7ad716d56b072bedba0",
+      "pinned_reference": "docker.io/library/postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929"
+    }
+  },
+  "input_sha256": {
+    "contracts/clickhouse/canonical-query.sql": "0c1a0008e94cc1104e2b6964d39cc9aae26cddb76ba1f38372dc7c5d5442c8df",
+    "contracts/clickhouse/ddl.sql": "6762a99a357c01641af779be27a819909794097080a44ffaae0619266ccbb351",
+    "scripts/e2e/article4_benchmark.py": "b321f521f1fdfb7a7a05e4575ec94477ec4331414d86cf0e57b9084bd14cfda0",
+    "scripts/e2e/article4_clickhouse.py": "7ca36d4ab587d5d1bf0e2a4de1b7f1c6edeca1977ae0fe526298be93325bc233",
+    "scripts/e2e/article4_clickhouse.sh": "ebca3f884acdd8a5e4e114da9b5ee194b2afb2310441b720d8f87e3263d63256",
+    "scripts/e2e/article4_fixture.py": "e06c4fbfaaea403b1e7f05e44fae79b646035034a97f6081f92b17a9fc265d4d",
+    "scripts/e2e/article4_packet.py": "03e677042661df2d969311a85a6bc43b138d2b09dc5dcf2067d3787f211721a7",
+    "scripts/e2e/article4_queries.py": "135495dc9a5f6032e7f30fd8aae5b1dfa3b7504dec46cc65340c4d04a7cc5b2b",
+    "scripts/setup/durable_simple_prerequisites.sql": "87b668f5d4c233d79139630d0aaca0250984137451228bbd35a9b22411295149",
+    "scripts/validate/article4_packet.py": "a1ba39eed1eebe03e61c9f73996c895bf0c210353329461b173608762335c977",
+    "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
+  },
+  "tools": {
+    "binary_sha256": "0e7201664acc6d85d5796966a8da8fdea2bdb5b3fad059800b723d419bf6621e"
+  }
+}

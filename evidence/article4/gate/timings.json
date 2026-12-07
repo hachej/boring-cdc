@@ -1,0 +1,24 @@
+{
+  "baseline_delivery_s": 0.977407,
+  "bootstrap_s": 0.51241,
+  "capture_s": 0.158986,
+  "catch_up_s": 0.619714,
+  "delivery_tail_s": 0.460727,
+  "mutation_batches": [
+    {
+      "capture_to_checkpoint_s": 0.460727,
+      "checkpoint_seq": 2,
+      "commit_to_capture_s": 0.034588,
+      "commit_to_checkpoint_s": 0.495315,
+      "end_lsn": "00000000019687B8",
+      "event_count": 1,
+      "first_seq": 2,
+      "kind": "terminal",
+      "last_seq": 2,
+      "submit_to_commit_s": 0.124392,
+      "xid": 767
+    }
+  ],
+  "mutation_events_per_s": 1.614,
+  "s3_full_scan_s": 0.385537
+}
