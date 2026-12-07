@@ -30,6 +30,8 @@ Correctness compares keyed rows with PostgreSQL. Wrong values count rows per key
 
 S3 timing uses a fixture SQL projection of the canonical query. Python decoding supplies an independent correctness check.
 
+The keys with wrong C-naive items matched the predicted set.
+
 Compare query styles using the median of 5 warm repeats in randomized order when all repeats qualified. Each recorded server query profile is keyed by its log comment.
 
 M2 recorded 3 qualifying scans, and any unobserved M2 timing lacked recorded overlap with an active merge on the queried table.

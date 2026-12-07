@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from article4_packet import validate
+from article4_packet import render, validate
 
 
 TARGET = Path(__file__).resolve().parents[2] / "evidence/article4/target"
@@ -55,6 +55,41 @@ class PacketValidation(unittest.TestCase):
         record["correctness"]["wrong_items_keys_sha256"] = "0" * 64
         self.reseal("observation.json", json.dumps(obs))
         with self.assertRaisesRegex(ValueError, "wrong-key digest"):
+            validate(self.packet)
+
+    def test_gate_mode_cannot_bypass_predicted_match_proof(self):
+        obs = json.loads((TARGET / "observation.json").read_text())
+        obs["mode"] = "gate"
+        for moment in ("M1", "M3"):
+            for repeat in range(6):
+                del obs["timed_query_results"][f"article4-timed-{moment}-S2n-scan-{repeat}"]
+        self.reseal("observation.json", json.dumps(obs))
+        with self.assertRaisesRegex(ValueError, "missing stable S2n scan"):
+            validate(self.packet)
+        with self.assertRaisesRegex(ValueError, "missing stable S2n scan"):
+            render(obs)
+
+    def test_truthy_non_boolean_cannot_bypass_merge_digest_check(self):
+        obs = json.loads((TARGET / "observation.json").read_text())
+        query_id, = obs["timings"]["queries"]["M2"]["S2n"]["scan"]["query_ids"]
+        record = obs["timed_query_results"][query_id]
+        record["verified"] = 1
+        record["correctness"]["wrong_items_keys_sha256"] = "0" * 64
+        self.reseal("observation.json", json.dumps(obs))
+        with self.assertRaisesRegex(ValueError, "incomplete timed query attribution"):
+            validate(self.packet)
+
+    def test_missing_warm_runs_cannot_use_constant_in_readme(self):
+        obs = json.loads((TARGET / "observation.json").read_text())
+        del obs["settings"]["warm_runs"]
+        self.reseal("observation.json", json.dumps(obs))
+        with self.assertRaisesRegex(ValueError, "settings.warm_runs"):
+            validate(self.packet)
+
+    def test_readme_line_endings_must_match_render_bytes(self):
+        path = self.packet / "README.md"
+        self.reseal(path.name, path.read_text().replace("\n", "\r\n"))
+        with self.assertRaisesRegex(ValueError, "README prose"):
             validate(self.packet)
 
     def test_substituting_a_different_recorded_phase_time_fails(self):

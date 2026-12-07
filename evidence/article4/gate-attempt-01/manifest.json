@@ -40,7 +40,7 @@
     "scripts/validate/article4_packet.py": "a1ba39eed1eebe03e61c9f73996c895bf0c210353329461b173608762335c977",
     "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
   },
-  "readme_renderer_sha256": "c4848e5ba1b516eb7070f0b1a590db3a81eba314ed4c71e2968b8a0473027c35",
+  "readme_renderer_sha256": "2970fcacefbac4046e2d5754683cccf9d8731ea0f3dd6675f678627572049072",
   "tools": {
     "binary_sha256": "0e7201664acc6d85d5796966a8da8fdea2bdb5b3fad059800b723d419bf6621e"
   }

@@ -24,6 +24,8 @@ History contained 1502 unchanged-TOAST cells.
 
 Correctness compares keyed rows with PostgreSQL. Wrong values count rows per key, so duplicates can contribute. S0 reports raw canonical scan latency only.
 
+Reporting wrong C-naive items requires per-scan proof against the predicted key set.
+
 Compare query styles using the median of 5 warm repeats in randomized order when all repeats qualified. Each recorded server query profile is keyed by its log comment.
 
 M2 recorded 5 qualifying scans, and any unobserved M2 timing lacked recorded overlap with an active merge on the queried table.
@@ -40,17 +42,17 @@ M2 recorded 5 qualifying scans, and any unobserved M2 timing lacked recorded ove
 | M1 | S0 | latency only | — | — | — | — |
 | M1 | S1 | 3638 | 1527 | 126 | 1503 | 100 |
 | M1 | S2 | 1985 | 0 | 0 | 0 | 0 |
-| M1 | S2n | 1985 | 0 | 0 | 0 | 477 |
+| M1 | S2n | 1985 | 0 | 0 | 0 | — |
 | M1 | S3 | 1985 | 0 | 0 | 0 | 0 |
 | M2 | S0 | latency only | — | — | — | — |
 | M2 | S1 | 3638 | 1527 | 126 | 1503 | 100 |
 | M2 | S2 | 1985 | 0 | 0 | 0 | 0 |
-| M2 | S2n | 1985 | 0 | 0 | 0 | 477 |
+| M2 | S2n | 1985 | 0 | 0 | 0 | — |
 | M2 | S3 | 1985 | 0 | 0 | 0 | 0 |
 | M3 | S0 | latency only | — | — | — | — |
 | M3 | S1 | 1985 | 0 | 0 | 0 | 0 |
 | M3 | S2 | 1985 | 0 | 0 | 0 | 0 |
-| M3 | S2n | 1985 | 0 | 0 | 0 | 477 |
+| M3 | S2n | 1985 | 0 | 0 | 0 | — |
 | M3 | S3 | 1985 | 0 | 0 | 0 | 0 |
 
 ## Warm median query latency in seconds

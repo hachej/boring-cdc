@@ -52,7 +52,8 @@ class Packet:
         (self.root / "queries.sql").write_text("\n\n".join(
             f"-- {label}\n{sql.rstrip()}" for label, sql in self.sql.items()
         ) + "\n")
-        (self.root / "README.md").write_text(validator.render(validator.read_observation(observation_path)))
+        readme = validator.render(validator.read_observation(observation_path))
+        (self.root / "README.md").write_bytes(readme.encode("utf-8"))
         paths = validator.inventory(self.root)
         try:
             validator.scan(paths, secrets)

@@ -25,6 +25,7 @@ STYLES = {"S0": HISTORY, "S1": FULL, "S2": FULL, "S2n": NAIVE, "S3": HISTORY}
 TABLE_FILTER = ("(database, table) IN (('boring_cdc','event_history_v1'),"
                 "('bench','orders_full'),('bench','orders_naive'))")
 WARM_RUNS = validator.STABLE_WARM_RUNS
+HARNESS_VERSION = 3
 RANDOM_SEED = 41302
 QUERY_SETTINGS = {
     "max_threads": 4,
@@ -173,8 +174,20 @@ def client_timeout(error):
     )
 
 
+def record_query_failure(fixture, record, started, error):
+    record.setdefault("elapsed_s", seconds(time.monotonic() - started))
+    failure = record["failure"] = query_failure(fixture, error)
+    if not failure["resource_limit"]:
+        return False
+    query_id = record["query_id"]
+    print(f"{query_id} reached a resource limit. Continuing with the next query.", flush=True)
+    if client_timeout(error):
+        fixture.ch(f"KILL QUERY WHERE query_id='{query_id}' SYNC")
+    return True
+
+
 def collect_profiles(fixture, packet, records):
-    packet.sql["Timed query profiles"] = QUERY_LOG
+    packet.sql["Benchmark query profiles"] = QUERY_LOG
     fixture.ch("SYSTEM FLUSH LOGS")
     profiles = {row["log_comment"]: row for row in fixture.rows(QUERY_LOG)}
     for query_id, record in records.items():
@@ -184,7 +197,7 @@ def collect_profiles(fixture, packet, records):
             if "failure" in record and profile["exception_code"] in {159, 241}:
                 record["failure"]["resource_limit"] = True
         record["query_log"] = profile
-        if record["verified"]:
+        if record["verified"] is True:
             check(profile is not None and profile["event_type"] == "QueryFinish",
                   f"missing successful query profile for {query_id}")
             check(profile["result_rows"] == record["row_count"], "query log row count differs from consumed result")
@@ -224,23 +237,27 @@ def attempt(fixture, scope, task, sql, record, moment, oracle, deleted, predicte
     record["verified"] = style != "S1" or moment == "M2"
 
 
-def classify(packet, moment, calls):
+def classify(packet, moment, calls, failed_warmups):
     timings = packet.obs["timings"].setdefault("queries", {}).setdefault(moment, {})
     out = packet.obs.setdefault("moments", {}).setdefault(moment, {"styles": {}})
     for style in STYLES:
         style_out = out["styles"][style] = {"state": "unobserved"}
         timings[style] = {}
+        warmup_qualified = (moment, style) not in failed_warmups
         for (tested_style, name), samples in calls.items():
             if tested_style != style or not samples:
                 continue
             first, *warm = samples
-            values = [sample["elapsed_s"] for sample in warm if sample["verified"]]
+            values = [sample["elapsed_s"] for sample in warm if sample["verified"] is True]
             timings[style][name] = {
-                "first_observed_s": first["elapsed_s"] if first["verified"] else None, "warm_samples_s": values,
-                "warm_median_s": statistics.median(values) if len(values) == WARM_RUNS else None,
+                "first_observed_s": first["elapsed_s"] if first["verified"] is True else None,
+                "warm_samples_s": values,
+                "warm_median_s": statistics.median(values) if warmup_qualified and len(values) == WARM_RUNS else None,
                 "query_ids": [sample["query_id"] for sample in samples],
             }
-            successful = next((sample for sample in samples if sample["verified"]), None)
+            if not warmup_qualified:
+                timings[style][name]["warmup_qualified"] = False
+            successful = next((sample for sample in samples if sample["verified"] is True), None)
             if successful is None:
                 if name == "scan":
                     style_out["state"] = "resource limit"
@@ -257,6 +274,7 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
     outputs = {"M1": collections.defaultdict(list), "M2": collections.defaultdict(list),
                "M3": collections.defaultdict(list)}
     records = packet.obs["timed_query_results"] = {}
+    warmup_failures = packet.obs["warmup_failures"] = {}
     observations = []
     oracle_results = {"S2": oracle_analyst(oracle, set()), "S3": oracle_analyst(oracle, set()),
                       "S2n": oracle_analyst(oracle, predicted)}
@@ -273,18 +291,23 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
         try:
             attempt(fixture, scope, task, tasks[task], record, moment, oracle, deleted, predicted, visible, reference)
         except Exception as error:
-            record.setdefault("elapsed_s", seconds(time.monotonic() - started))
-            failure = record["failure"] = query_failure(fixture, error)
-            if not failure["resource_limit"]:
+            if not record_query_failure(fixture, record, started, error):
                 raise
-            print(f"{query_id} reached a resource limit. Continuing with the next query.", flush=True)
-            if client_timeout(error):
-                fixture.ch(f"KILL QUERY WHERE query_id='{query_id}' SYNC")
 
     def stable(moment):
         for style in rng.sample(("S2", "S2n", "S3"), 3):
-            for _ in fixture.iter_rows(tasks[(style, "scan")], params=QUERY_SETTINGS):
-                pass
+            query_id = f"article4-warmup-{moment}-{style}-scan"
+            started = time.monotonic()
+            try:
+                with fixture.ch_response(tasks[(style, "scan")], params=QUERY_SETTINGS,
+                                         query_id=query_id, stream=True) as response:
+                    for _ in response_rows(response):
+                        pass
+            except Exception as error:
+                record = warmup_failures[query_id] = {"query_id": query_id, "verified": False,
+                                                       "moment": moment, "style": style}
+                if not record_query_failure(fixture, record, started, error):
+                    raise
         for repeat in range(WARM_RUNS + 1):
             order = list(tasks)
             rng.shuffle(order)
@@ -373,7 +396,7 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
         packet.sql["Active merge sampling"] = SAMPLE_MERGES
         packet.obs["query_failures"] = [query_id for query_id, record in records.items() if "failure" in record]
         try:
-            collect_profiles(fixture, packet, records)
+            collect_profiles(fixture, packet, {**records, **warmup_failures})
         except Exception as error:
             packet.obs["query_profile_failure"] = query_failure(fixture, error)
             if not already_failed:
@@ -388,8 +411,9 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
                 if witness is not None:
                     qualified.append(sample)
             outputs["M2"][(style, name)] = qualified
+        failed_warmups = {(record["moment"], record["style"]) for record in warmup_failures.values()}
         for moment, calls in outputs.items():
-            classify(packet, moment, calls)
+            classify(packet, moment, calls, failed_warmups)
         for field, summary in (("memory_usage", "peak_clickhouse_memory_bytes"),
                                ("read_rows", "peak_clickhouse_read_rows")):
             peaks = {}
@@ -404,7 +428,7 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
 def benchmark(fixture, packet, scope, oracle, deleted, predicted, visible, provider):
     install_view(fixture, scope, packet, provider)
     packet.obs["settings"].update(
-        benchmark_harness_version=validator.BALANCED_WARMUP_HARNESS_VERSION,
+        benchmark_harness_version=HARNESS_VERSION,
         warm_runs=WARM_RUNS, random_order_seed=RANDOM_SEED,
         client_timing="HTTPS request through result spool, with decoding and verification afterward",
         timed_account="fixture_admin", query_settings=QUERY_SETTINGS,

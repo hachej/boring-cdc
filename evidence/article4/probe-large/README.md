@@ -22,6 +22,8 @@ History contained 3002 unchanged-TOAST cells.
 
 Correctness compares keyed rows with PostgreSQL. Wrong values count rows per key, so duplicates can contribute. S0 reports raw canonical scan latency only.
 
+Reporting wrong C-naive items requires per-scan proof against the predicted key set.
+
 Compare query styles using the median of 5 warm repeats in randomized order when all repeats qualified. Each recorded server query profile is keyed by its log comment.
 
 ## Correctness by merge phase and query style
@@ -31,7 +33,7 @@ Compare query styles using the median of 5 warm repeats in randomized order when
 | M1 | S0 | not measured | — | — | — | — |
 | M1 | S1 | not measured | — | — | — | — |
 | M1 | S2 | 3971 | 0 | 0 | 0 | 0 |
-| M1 | S2n | 3971 | 0 | 0 | 0 | 952 |
+| M1 | S2n | 3971 | 0 | 0 | 0 | — |
 | M1 | S3 | not measured | — | — | — | — |
 
 ## Warm median query latency in seconds

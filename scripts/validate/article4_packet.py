@@ -134,8 +134,9 @@ def detailed_tables(obs):
         )
 
     rows = []
-    for query_id in sorted(obs.get("query_failures", [])):
-        record = obs["timed_query_results"][query_id]
+    failures = {query_id: obs["timed_query_results"][query_id] for query_id in obs.get("query_failures", [])}
+    failures.update(obs.get("warmup_failures", {}))
+    for query_id, record in sorted(failures.items()):
         profile = record.get("query_log") or {}
         rows.append((query_id, record["failure"]["type"], profile.get("exception_code"),
                      profile.get("memory_usage"), profile.get("read_rows")))
@@ -167,14 +168,18 @@ def readme_tables(obs):
              for probe in obs["sizing"]["probes"]],
         )
     if obs.get("moments"):
-        predicted = obs.get("predicted_naive_items", {}).get("key_count")
+        proven = has_naive_scan_proof(obs)
+        predicted = obs["predicted_naive_items"]["key_count"] if proven else None
         rows = []
         for moment, results in sorted(obs["moments"].items()):
             for style, entry in sorted(results["styles"].items()):
                 correctness = entry.get("correctness")
-                values = tuple(correctness[field] for field in (
-                    "rows", "duplicate_rows", "deleted_rows", "wrong_non_toast", "wrong_items"
-                )) if correctness else (entry["state"], MISSING, MISSING, MISSING, MISSING)
+                if correctness:
+                    wrong_items = correctness["wrong_items"] if style != "S2n" or proven else None
+                    values = (correctness["rows"], correctness["duplicate_rows"], correctness["deleted_rows"],
+                              correctness["wrong_non_toast"], wrong_items)
+                else:
+                    values = (entry["state"], MISSING, MISSING, MISSING, MISSING)
                 expected = (predicted if style == "S2n" else None,) if detailed else ()
                 rows.append((moment, style, *values, *expected))
         heading = "| Moment | Style | Rows | Duplicate rows | Deleted rows | Wrong non-TOAST | Wrong items |"
@@ -290,17 +295,20 @@ def render(obs):
         if detailed:
             lines += ["M1 ran with merges stopped. M2 ran during a merge on the queried table. "
                       "M3 ran after merges completed. A dash marks an unavailable value.", ""]
-        if detailed and "naive_wrong_items_keys_match" in obs["gates"]:
-            outcome = "matched" if obs["gates"]["naive_wrong_items_keys_match"] else "differed from"
-            lines += [f"The keys with wrong C-naive items {outcome} the predicted set.", ""]
-        warm_runs = settings.get("warm_runs", STABLE_WARM_RUNS)
+        if has_naive_scan_proof(obs):
+            lines += ["The keys with wrong C-naive items matched the predicted set.", ""]
+        elif any(moment["styles"].get("S2n", {}).get("correctness") for moment in obs["moments"].values()):
+            lines += ["Reporting wrong C-naive items requires per-scan proof against the predicted key set.", ""]
+        warm_runs = recorded_warm_runs(obs)
         lines += [f"Compare query styles using the median of {warm_runs} warm repeats in randomized order "
                   "when all repeats qualified. Each recorded server query profile is keyed by its log comment.", ""]
     settings = obs.get("settings", {})
     version = settings.get("benchmark_harness_version")
     if version is not None:
-        lines += [f"Benchmark harness version {version} warmed S2, S2n, and S3 with a full projected scan "
-                  "of each source before the randomized rounds.", ""]
+        lines += [f"Benchmark harness version {version} scheduled a full projected warm-up scan of each "
+                  "source for S2, S2n, and S3 before the randomized rounds.", ""]
+    if obs.get("warmup_failures"):
+        lines += ["A failed warm-up leaves that source's warm timings unqualified for the affected phase.", ""]
     m2 = t.get("queries", {}).get("M2")
     if m2 is not None:
         qualified_scans = sum(len(scan.get("query_ids", scan.get("merge_overlaps", [])))
@@ -310,7 +318,7 @@ def render(obs):
                   "lacked recorded overlap with an active merge on the queried table.", ""]
     if detailed and obs.get("s3_view"):
         lines += [f"The generated view DDL has SHA-256 digest `{obs['s3_view']['ddl_sha256']}`.", ""]
-    if detailed and obs.get("query_failures"):
+    if detailed and (obs.get("query_failures") or obs.get("warmup_failures")):
         settings = obs.get("settings", {})
         query = settings.get("query_settings", {})
         deadlines = settings.get("deadlines_s", {})
@@ -341,7 +349,7 @@ def render(obs):
         if name in headings:
             lines += [f"## {headings[name]}", ""]
         if name == "first_latency":
-            if version == BALANCED_WARMUP_HARNESS_VERSION:
+            if version is not None and version >= BALANCED_WARMUP_HARNESS_VERSION:
                 reason = "First-observed figures are single samples and are listed separately from the warm medians."
             elif settings.get("m2_execution"):
                 reason = ("First-observed figures reflect unequal cache conditions because the harness scanned "
@@ -400,28 +408,44 @@ def validate_naive_scans(obs):
                     f"S2n wrong-item count differs from prediction for {query_id}")
 
 
+def has_naive_scan_proof(obs):
+    if obs.get("gates", {}).get("naive_wrong_items_keys_match") is not True:
+        return False
+    validate_naive_scans(obs)
+    return True
+
+
+def recorded_warm_runs(obs):
+    warm_runs = obs.get("settings", {}).get("warm_runs")
+    require(type(warm_runs) is int and warm_runs > 0, "missing or invalid settings.warm_runs")
+    return warm_runs
+
+
 def validate_run_evidence(obs, sql):
     records = obs.get("timed_query_results")
     detailed = obs.get("report_format") == 2
     passed = obs["result"] == "pass"
-    if passed and obs["mode"] in {"full", "probe"} and (
-        detailed or "predicted_naive_items" in obs or records is not None or obs.get("settings", {}).get("m2_execution")
+    proven = has_naive_scan_proof(obs)
+    if passed and (
+        (detailed and obs["mode"] == "full") or "predicted_naive_items" in obs
+        or records is not None or obs.get("settings", {}).get("m2_execution")
     ):
-        validate_naive_scans(obs)
+        require(proven, "missing predicted S2n wrong-key proof")
+    if obs.get("moments") or obs["timings"].get("queries"):
+        recorded_warm_runs(obs)
     if records is not None and passed:
         failures = set(obs.get("query_failures", []))
         for query_id, record in records.items():
-            if detailed and query_id in failures:
-                require(not record.get("verified") and record["failure"]["resource_limit"] is True,
+            if query_id in failures:
+                require(record.get("verified") is not True and record["failure"]["resource_limit"] is True,
                         f"unclassified timed query failure: {query_id}")
                 profile = record["query_log"]
                 require(profile is None or QUERY_FIGURES <= profile.keys(),
                         f"incomplete timed query failure attribution: {query_id}")
             else:
-                require(record.get("verified") and QUERY_FIGURES <= record["query_log"].keys(),
+                require(record.get("verified") is True and QUERY_FIGURES <= record["query_log"].keys(),
                         f"incomplete timed query attribution: {query_id}")
-        if detailed:
-            require(failures <= records.keys(), "query failure is missing its record")
+        require(failures <= records.keys(), "query failure is missing its record")
 
     view = obs.get("s3_view")
     if detailed and passed and obs["mode"] == "full":
@@ -459,20 +483,20 @@ def validate(root, secrets=(), *, check_readme=True):
         require(obs["gates"] and all(obs["gates"].values()), "one or more run gates failed")
     validate_run_evidence(obs, paths["queries.sql"].read_text())
     if check_readme:
-        readme = paths["README.md"].read_text()
-        validate_tables(readme, obs)
-        require(readme == render(obs), "README prose differs from its named observation fields")
+        readme = paths["README.md"].read_bytes()
+        validate_tables(readme.decode("utf-8"), obs)
+        require(readme == render(obs).encode("utf-8"), "README prose differs from its named observation fields")
     return obs
 
 
 def refresh_readme(root):
     obs = validate(root, check_readme=False)
-    content = render(obs)
+    content = render(obs).encode("utf-8")
     manifest_path = root / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    manifest["files"]["README.md"] = hashlib.sha256(content.encode()).hexdigest()
+    manifest["files"]["README.md"] = hashlib.sha256(content).hexdigest()
     manifest["readme_renderer_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    (root / "README.md").write_text(content)
+    (root / "README.md").write_bytes(content)
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 
 
