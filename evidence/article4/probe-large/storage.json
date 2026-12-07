@@ -1,0 +1,37 @@
+{
+  "M1": {
+    "bench.orders_full": {
+      "bytes": 22527353,
+      "compressed_bytes": 22513256,
+      "parts": 28,
+      "rows": 7525,
+      "uncompressed_bytes": 22601376
+    },
+    "bench.orders_naive": {
+      "bytes": 13274820,
+      "compressed_bytes": 13260709,
+      "parts": 28,
+      "rows": 7525,
+      "uncompressed_bytes": 13376230
+    },
+    "boring_cdc.event_history_v1": {
+      "bytes": 18507622,
+      "compressed_bytes": 18458738,
+      "parts": 28,
+      "rows": 7525,
+      "uncompressed_bytes": 21821615
+    },
+    "connector_allocated_bytes": 53555200,
+    "history_rows_per_live_row": 1.894989,
+    "postgresql": {
+      "bytes": 18456576,
+      "rows": 3971
+    }
+  },
+  "postgres_seed": {
+    "bytes": 17465344,
+    "items_width": 3072,
+    "rows": 4096,
+    "toast_heap_bytes": 16777216
+  }
+}

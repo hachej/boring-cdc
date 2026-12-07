@@ -1,0 +1,289 @@
+{
+  "baseline_delivery_s": 7.135925,
+  "bootstrap_s": 5.181936,
+  "capture_s": 13.280471,
+  "capture_wait_s": 8.176847,
+  "catch_up_s": 13.870461,
+  "delivery_tail_s": 0.58999,
+  "delivery_wait_s": 4.45464,
+  "late_history_readbacks": [
+    {
+      "batch_id": "852915980c212ed76ce417871cc19397252dfc73c312f0a2b15fbec49d3f2952",
+      "event_time_microseconds": "2026-12-07 21:23:58.491501",
+      "phase": "snapshot",
+      "query_duration_ms": 26,
+      "read_bytes": 1449459,
+      "read_rows": 4096,
+      "result_rows": 256
+    },
+    {
+      "batch_id": "852915980c212ed76ce417871cc19397252dfc73c312f0a2b15fbec49d3f2952",
+      "event_time_microseconds": "2026-12-07 21:23:58.616732",
+      "phase": "snapshot",
+      "query_duration_ms": 19,
+      "read_bytes": 1203579,
+      "read_rows": 256,
+      "result_rows": 256
+    },
+    {
+      "batch_id": "6b1c3ebdbf6e447d33a80dd2132f034359d6340a3f80bfa45fde06cb52c3b827",
+      "event_time_microseconds": "2026-12-07 21:24:08.872719",
+      "phase": "wal",
+      "query_duration_ms": 17,
+      "read_bytes": 734386,
+      "read_rows": 7096,
+      "result_rows": 500
+    },
+    {
+      "batch_id": "6b1c3ebdbf6e447d33a80dd2132f034359d6340a3f80bfa45fde06cb52c3b827",
+      "event_time_microseconds": "2026-12-07 21:24:08.968934",
+      "phase": "wal",
+      "query_duration_ms": 10,
+      "read_bytes": 312074,
+      "read_rows": 500,
+      "result_rows": 500
+    },
+    {
+      "batch_id": "5aac31d3c4f52dde28dd023d262fbaec8a3b808d75e290a194bff1cd3dc75f20",
+      "event_time_microseconds": "2026-12-07 21:24:11.851237",
+      "phase": "wal",
+      "query_duration_ms": 24,
+      "read_bytes": 1063556,
+      "read_rows": 7522,
+      "result_rows": 125
+    },
+    {
+      "batch_id": "5aac31d3c4f52dde28dd023d262fbaec8a3b808d75e290a194bff1cd3dc75f20",
+      "event_time_microseconds": "2026-12-07 21:24:11.944787",
+      "phase": "wal",
+      "query_duration_ms": 15,
+      "read_bytes": 589948,
+      "read_rows": 125,
+      "result_rows": 125
+    },
+    {
+      "batch_id": "3e5d45025d246ab535121c5073d7627025baae3ea7e65505b86228e39fd34e81",
+      "event_time_microseconds": "2026-12-07 21:24:12.367086",
+      "phase": "wal",
+      "query_duration_ms": 15,
+      "read_bytes": 486972,
+      "read_rows": 7524,
+      "result_rows": 2
+    },
+    {
+      "batch_id": "3e5d45025d246ab535121c5073d7627025baae3ea7e65505b86228e39fd34e81",
+      "event_time_microseconds": "2026-12-07 21:24:12.454894",
+      "phase": "wal",
+      "query_duration_ms": 7,
+      "read_bytes": 5356,
+      "read_rows": 2,
+      "result_rows": 2
+    },
+    {
+      "batch_id": "3d43229a896d9dc932356b63e473c2d990102c9577829441e33e24b2a4c17634",
+      "event_time_microseconds": "2026-12-07 21:24:13.136844",
+      "phase": "wal",
+      "query_duration_ms": 19,
+      "read_bytes": 482453,
+      "read_rows": 7525,
+      "result_rows": 1
+    },
+    {
+      "batch_id": "3d43229a896d9dc932356b63e473c2d990102c9577829441e33e24b2a4c17634",
+      "event_time_microseconds": "2026-12-07 21:24:13.221070",
+      "phase": "wal",
+      "query_duration_ms": 10,
+      "read_bytes": 701,
+      "read_rows": 1,
+      "result_rows": 1
+    }
+  ],
+  "mutation_batches": [
+    {
+      "capture_to_checkpoint_s": 0.329414,
+      "checkpoint_seq": 503,
+      "commit_to_capture_s": 1.171754,
+      "commit_to_checkpoint_s": 1.501168,
+      "end_lsn": "00000000027478D8",
+      "event_count": 500,
+      "first_seq": 4,
+      "kind": "lifecycle",
+      "last_seq": 503,
+      "submit_to_commit_s": 0.093784,
+      "xid": 769
+    },
+    {
+      "capture_to_checkpoint_s": 0.369416,
+      "checkpoint_seq": 1003,
+      "commit_to_capture_s": 1.474708,
+      "commit_to_checkpoint_s": 1.844124,
+      "end_lsn": "00000000027654B8",
+      "event_count": 500,
+      "first_seq": 504,
+      "kind": "lifecycle",
+      "last_seq": 1003,
+      "submit_to_commit_s": 0.10755,
+      "xid": 770
+    },
+    {
+      "capture_to_checkpoint_s": 0.336526,
+      "checkpoint_seq": 1504,
+      "commit_to_capture_s": 1.159152,
+      "commit_to_checkpoint_s": 1.495678,
+      "end_lsn": "0000000002783C50",
+      "event_count": 500,
+      "first_seq": 1005,
+      "kind": "lifecycle",
+      "last_seq": 1504,
+      "submit_to_commit_s": 0.108721,
+      "xid": 772
+    },
+    {
+      "capture_to_checkpoint_s": 0.351091,
+      "checkpoint_seq": 2004,
+      "commit_to_capture_s": 0.990335,
+      "commit_to_checkpoint_s": 1.341426,
+      "end_lsn": "00000000027A1268",
+      "event_count": 500,
+      "first_seq": 1505,
+      "kind": "lifecycle",
+      "last_seq": 2004,
+      "submit_to_commit_s": 0.100999,
+      "xid": 773
+    },
+    {
+      "capture_to_checkpoint_s": 0.365239,
+      "checkpoint_seq": 2504,
+      "commit_to_capture_s": 1.096026,
+      "commit_to_checkpoint_s": 1.461265,
+      "end_lsn": "00000000027C01C8",
+      "event_count": 500,
+      "first_seq": 2005,
+      "kind": "lifecycle",
+      "last_seq": 2504,
+      "submit_to_commit_s": 0.109899,
+      "xid": 774
+    },
+    {
+      "capture_to_checkpoint_s": 0.392288,
+      "checkpoint_seq": 3005,
+      "commit_to_capture_s": 1.038727,
+      "commit_to_checkpoint_s": 1.431015,
+      "end_lsn": "00000000027DE8B0",
+      "event_count": 500,
+      "first_seq": 2506,
+      "kind": "lifecycle",
+      "last_seq": 3005,
+      "submit_to_commit_s": 0.079808,
+      "xid": 776
+    },
+    {
+      "capture_to_checkpoint_s": 0.277352,
+      "checkpoint_seq": 3055,
+      "commit_to_capture_s": 0.150398,
+      "commit_to_checkpoint_s": 0.427749,
+      "end_lsn": "000000000280A220",
+      "event_count": 50,
+      "first_seq": 3006,
+      "kind": "items_edit",
+      "last_seq": 3055,
+      "submit_to_commit_s": 0.102951,
+      "xid": 777
+    },
+    {
+      "capture_to_checkpoint_s": 0.36578,
+      "checkpoint_seq": 3056,
+      "commit_to_capture_s": 0.03335,
+      "commit_to_checkpoint_s": 0.39913,
+      "end_lsn": "000000000280A300",
+      "event_count": 1,
+      "first_seq": 3056,
+      "kind": "post_edit_patch",
+      "last_seq": 3056,
+      "submit_to_commit_s": 0.113048,
+      "xid": 778
+    },
+    {
+      "capture_to_checkpoint_s": 0.318161,
+      "checkpoint_seq": 3306,
+      "commit_to_capture_s": 0.589166,
+      "commit_to_checkpoint_s": 0.907328,
+      "end_lsn": "0000000002815758",
+      "event_count": 250,
+      "first_seq": 3057,
+      "kind": "delete",
+      "last_seq": 3306,
+      "submit_to_commit_s": 0.080259,
+      "xid": 779
+    },
+    {
+      "capture_to_checkpoint_s": 0.383437,
+      "checkpoint_seq": 3431,
+      "commit_to_capture_s": 0.398546,
+      "commit_to_checkpoint_s": 0.781983,
+      "end_lsn": "0000000002880E80",
+      "event_count": 125,
+      "first_seq": 3307,
+      "kind": "insert",
+      "last_seq": 3431,
+      "submit_to_commit_s": 0.129814,
+      "xid": 780
+    },
+    {
+      "capture_to_checkpoint_s": 0.375946,
+      "checkpoint_seq": 3433,
+      "commit_to_capture_s": 0.033025,
+      "commit_to_checkpoint_s": 0.408971,
+      "end_lsn": "0000000002881D20",
+      "event_count": 2,
+      "first_seq": 3432,
+      "kind": "key_change",
+      "last_seq": 3433,
+      "submit_to_commit_s": 0.074268,
+      "xid": 781
+    },
+    {
+      "capture_to_checkpoint_s": 0.58999,
+      "checkpoint_seq": 3435,
+      "commit_to_capture_s": 0.04166,
+      "commit_to_checkpoint_s": 0.631651,
+      "end_lsn": "0000000002881E88",
+      "event_count": 1,
+      "first_seq": 3435,
+      "kind": "terminal",
+      "last_seq": 3435,
+      "submit_to_commit_s": 0.137566,
+      "xid": 783
+    }
+  ],
+  "mutation_events_per_s": 247.216,
+  "queries": {
+    "M1": {
+      "S0": {},
+      "S1": {},
+      "S2": {
+        "scan": {
+          "first_observed_s": 0.172692,
+          "returned_rows": 3971,
+          "stable_outputs": true,
+          "warm_median_s": null,
+          "warm_range_s": null,
+          "warm_samples_s": []
+        }
+      },
+      "S2n": {
+        "scan": {
+          "first_observed_s": 0.149773,
+          "returned_rows": 3971,
+          "stable_outputs": true,
+          "warm_median_s": null,
+          "warm_range_s": null,
+          "warm_samples_s": []
+        }
+      },
+      "S3": {}
+    }
+  },
+  "s3_full_scan_s": 1.150132,
+  "source_commit_wait_s": 1.238667
+}
