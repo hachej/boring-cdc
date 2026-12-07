@@ -2,6 +2,7 @@
 
 pub mod article1_capture;
 pub mod article1_row_view;
+pub mod article4_views;
 pub mod m1_bootstrap_sm;
 pub mod m1_config;
 pub mod m1_control_fixtures;
