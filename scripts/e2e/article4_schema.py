@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from article4_fixture import CONFIG, PG_IMAGE, PREREQUISITES, seconds
+from article4_fixture import CODES, CONFIG, PG_IMAGE, PREREQUISITES, seconds
 from article4_packet import Packet
 
 
@@ -39,7 +39,8 @@ def main():
         "boring-cdc status --json",
     ], [ACCEPTANCE, CONFIG, PREREQUISITES, "compose.yaml", "scripts/e2e/article4_schema.sh",
         "scripts/e2e/article4_schema.py", "scripts/e2e/article4_packet.py", "scripts/validate/article4_packet.py"])
-    packet.obs["workload"] = {"seed_rows_per_case": seed_rows, "destination": "unused ClickHouse endpoint"}
+    packet.obs["workload"] = {"seed_rows_per_case": seed_rows, "seed_batch_rows": 500,
+                              "destination": "unused ClickHouse endpoint"}
     packet.obs["stage"] = "schema_capture"
     packet.sql.update({
         "Nullable-column case (fresh capture state)": "ALTER TABLE public.orders ADD COLUMN note text NULL;",
@@ -77,6 +78,8 @@ def main():
                 packet.obs["failure"] = {"type": type(error).__name__}
         packet.obs["timings"]["case_suite_s"] = seconds(time.monotonic() - clock)
         packet.obs["acceptance_exit_code"] = rc
+        log_text = (work / "acceptance.log").read_text(errors="replace")
+        packet.obs["diagnostic_codes"] = sorted(set(CODES.findall(log_text)))
         packet.obs["cases"] = cases = {}
         for case in ("nullable", "incompatible"):
             outcome = work / "cases" / f"{case}-result.json"
@@ -97,17 +100,18 @@ def main():
         if image.returncode == 0:
             packet.manifest["images"]["postgresql"]["local_image_id"] = image.stdout.strip()
         packet.obs["gates"]["two_independent_capture_stops"] = len(cases) == 2 and all(
-            case["code"] == "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED"
+            "status" in case and "later_commit_proof" in case
+            and case["code"] == "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED"
             and case["status"]["capture_failures"][0]["retry_armed"]
             and case["later_commit_proof"]["process_alive_after_later_commit"]
-            for case in cases.values() if "status" in case and "later_commit_proof" in case
-        ) and all("status" in case and "later_commit_proof" in case for case in cases.values())
+            for case in cases.values()
+        )
         passed = rc == 0 and all(packet.obs["gates"].values())
         packet.obs.update(exit_code=0 if passed else 1, result="pass" if passed else "fail")
         if passed:
             packet.obs["stage"] = "complete"
         else:
-            tail = (work / "acceptance.log").read_text(errors="replace").splitlines()[-12:]
+            tail = log_text.splitlines()[-12:]
             for line in tail:
                 for password in passwords:
                     line = line.replace(password, "<redacted>")

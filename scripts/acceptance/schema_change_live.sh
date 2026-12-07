@@ -130,10 +130,18 @@ commit_order() {
 }
 seed_source() {
   (( seed_rows > 0 )) || return 0
-  psqlc -qc "begin; set local role boring_cdc_app;
-    insert into public.orders(id,total) select n + 1000, n from generate_series(1,$seed_rows) n;
-    commit"
-  wait_for_journal_key "$((1000 + seed_rows))"
+  local scenario=$1 first last
+  for ((first=1; first<=seed_rows; first+=500)); do
+    last=$((first + 499 < seed_rows ? first + 499 : seed_rows))
+    psqlc -qc "begin; set local role boring_cdc_app;
+      insert into public.orders(id,total) select n + 1000, n from generate_series($first,$last) n;
+      commit"
+    if ! wait_for_journal_key "$((1000 + last))"; then
+      echo "E_SCHEMA_SEED_CAPTURE_TIMEOUT"
+      grep -Eo 'M[0-9]_[A-Z0-9_]+' "$work/${scenario}-runtime.err" | sort -u || true
+      return 1
+    fi
+  done
 }
 wait_for_journal_key() {
   local key=$1 deadline=$((SECONDS+30))
@@ -262,7 +270,7 @@ PY
 run_nullable() {
   reset_source nullable
   start_runtime nullable
-  seed_source
+  seed_source nullable
   commit_order 101 101.25
   wait_for_journal_key 101
   psqlc -Atqc "select xmin::text||'|'||id::text from public.orders order by id" >"$work/nullable-oracle.txt"
@@ -276,7 +284,7 @@ run_nullable() {
 run_incompatible() {
   reset_source incompatible
   start_runtime incompatible
-  seed_source
+  seed_source incompatible
   commit_order 201 201.25
   wait_for_journal_key 201
   psqlc -Atqc "select xmin::text||'|'||id::text from public.orders order by id" >"$work/incompatible-oracle.txt"
