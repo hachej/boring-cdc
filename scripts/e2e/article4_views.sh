@@ -27,8 +27,6 @@ trap 'exit 143' TERM
 umask 077
 openssl rand -hex 24 >"$work/postgres_password"
 export BORING_CDC_POSTGRES_PASSWORD_FILE="$work/postgres_password"
-export PGPASSWORD
-PGPASSWORD=$(cat "$work/postgres_password")
 cat >"$work/ports.yml" <<'YAML'
 services:
   postgres:
@@ -38,7 +36,10 @@ pg_compose() { docker compose -p "$project" -f compose.yaml -f "$work/ports.yml"
 pg_compose up -d --wait postgres >/dev/null
 pg_endpoint=$(pg_compose port postgres 5432)
 pg_port=${pg_endpoint##*:}
-pg() { psql -X -h 127.0.0.1 -p "$pg_port" -U boring_cdc -d boring_cdc -v ON_ERROR_STOP=1 "$@"; }
+pg() {
+  PGPASSWORD=$(<"$work/postgres_password") \
+    psql -X -h 127.0.0.1 -p "$pg_port" -U boring_cdc -d boring_cdc -v ON_ERROR_STOP=1 "$@"
+}
 [[ "$(pg -Atqc 'SHOW server_version')" == 17.6* ]]
 
 openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=article4-fixture-ca' \
@@ -159,7 +160,7 @@ binary="$target_dir/debug/boring-cdc"
 )
 (
   cd "$run"
-  exec env -u BORING_CDC_POSTGRES_PASSWORD_FILE -u PG_ADMIN -u CH_MAINT "$binary" run --bootstrap
+  exec env -u PGPASSWORD -u BORING_CDC_POSTGRES_PASSWORD_FILE -u PG_ADMIN -u CH_MAINT "$binary" run --bootstrap
 ) >"$work/connector.log" 2>&1 &
 connector_pid=$!
 
@@ -172,6 +173,28 @@ wait_for_rows() {
   done
 }
 wait_for_rows "operation='snapshot'" 1
+stage=connector_environment
+python3 - "$connector_pid" "$work/postgres_password" <<'PY'
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+environment = Path(f"/proc/{sys.argv[1]}/environ").read_bytes()
+names = {entry.partition(b"=")[0] for entry in environment.split(b"\0")}
+if not {b"PG_RUNTIME", b"CH_RUNTIME"} <= names:
+    raise SystemExit("connector runtime credentials are missing from the inspected environment")
+if names & {b"PGPASSWORD", b"BORING_CDC_POSTGRES_PASSWORD_FILE", b"PG_ADMIN", b"CH_MAINT"}:
+    raise SystemExit("connector inherited an administrative credential variable")
+admin_secrets = (
+    Path(sys.argv[2]).read_bytes().strip(),
+    urlsplit(os.environ["PG_ADMIN"]).password.encode(),
+)
+if any(secret in environment for secret in admin_secrets):
+    raise SystemExit("connector inherited a PostgreSQL admin password")
+PY
+printf 'ARTICLE4_VIEWS_CONNECTOR_ENVIRONMENT_OK\n'
+stage=bootstrap
 pg -qc "UPDATE public.orders SET amount_cents=-4321 WHERE id=-7"
 wait_for_rows "operation='update'" 1
 printf 'ARTICLE4_VIEWS_SNAPSHOT_AND_WAL_OK\n'
@@ -360,8 +383,31 @@ ch_admin -q "INSERT INTO boring_cdc.event_history_v1
 select_generation 7
 reject_reads
 
+reject_bad_null() {
+  local generation=$1 column_id=$2 oid=$3 typmod=$4 value_base64=$5
+  ch_admin -q "INSERT INTO boring_cdc.event_history_v1
+  SELECT * REPLACE(toUInt64($generation) AS generation,
+    arrayMap(cell -> if(cell.1=4 AND cell.2='explicit_null' AND JSONExtractInt(canonical_key,1,'value')=12,
+      (toUInt32($column_id),cell.2,toUInt32($oid),toInt32($typmod),$value_base64),cell),columns) AS columns)
+  FROM boring_cdc.event_history_v1 WHERE capture_epoch=1 AND generation=1"
+  select_generation "$generation"
+  [[ "$(ch -q "SELECT count()>0 FROM boring_cdc.event_history_v1 ARRAY JOIN columns AS cell
+    WHERE capture_epoch=1 AND generation=$generation AND JSONExtractInt(canonical_key,1,'value')=12
+      AND cell.1=$column_id AND cell.2='explicit_null' AND cell.3=$oid
+      AND cell.4=$typmod AND cell.5=$value_base64")" == 1 ]]
+  reject_reads
+}
+stage=marker_oid
+reject_bad_null 8 4 25 0 "''"
+stage=marker_typmod
+reject_bad_null 9 4 0 7 "''"
+stage=marker_bytes
+reject_bad_null 10 4 0 0 "'YQ'"
+stage=marker_ordinal
+reject_bad_null 11 9 0 0 "''"
+
 stage=selector_conflict
-ch_admin -q "INSERT INTO boring_cdc.generation_selectors_v1 SELECT 1,7,2,repeat('a',64),repeat('b',64),repeat('d',64)"
+ch_admin -q "INSERT INTO boring_cdc.generation_selectors_v1 SELECT 1,11,2,repeat('a',64),repeat('b',64),repeat('d',64)"
 [[ "$(ch -q 'SELECT count() FROM boring_cdc.selector_conflicts_v1 WHERE capture_epoch=1')" == 1 ]]
 reject_reads
 

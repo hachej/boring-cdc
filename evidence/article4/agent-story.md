@@ -71,3 +71,13 @@ The final pinned fixture rejected a contradictory OID under the expected fingerp
 The previous fingerprint check scanned the windowed deduplication query. The replacement reads the scoped history alongside the cell checks. The point lookup still pays the integrity checks for the selected data. In one successful fixture run, the tagged `article4_views.count` query reported 60 read rows, 5,798,882 bytes of memory, and 338 ms. `article4_views.point_lookup` reported 60 read rows, 5,691,030 bytes, and 284 ms. Both queries returned their expected results and the figures came from their completed `system.query_log` entries.
 
 `cargo test --locked --lib article4_views`, `scripts/e2e/article4_views.sh`, `cargo fmt --check`, and `cargo clippy --locked --all-targets` each exited 0.
+
+## Review round 2
+
+The previous guard validated only explicit values. I injected an explicit NULL with a nonzero OID under the expected schema fingerprint. The baseline fixture exited 1 because the full read accepted it. The guard now checks every cell's ordinal and requires zero OID, zero typmod, and empty bytes on all three marker states. I added separate faults for the NULL marker's OID, typmod, bytes, and ordinal. Each fault is checked through the same full-read, count, and point-lookup guard.
+
+The fixture also exported the PostgreSQL bootstrap account's password to its whole shell. The new check on the running connector's initial environment failed before the fix. I scoped `PGPASSWORD` to the `psql` helper and removed it explicitly at connector launch. The fixture checks that the runtime variables are present, that the administrative variables are absent, and that neither fixture PostgreSQL admin password appears anywhere in the connector's initial environment. The check reports only the result.
+
+The pinned fixture rerun passed. The live connector environment check found the runtime credential variables and neither PostgreSQL fixture admin password. The view refused all four marker faults through full reads, counts, and point lookups. The healthy generations still matched their expected rows, including NULL, absent-for-schema, unchanged TOAST, and empty text. The guard still scans the selected history independently of the query's key filter.
+
+`cargo test --locked --lib article4_views`, `scripts/e2e/article4_views.sh`, `cargo fmt --check`, and `cargo clippy --locked --all-targets` each exited 0.
