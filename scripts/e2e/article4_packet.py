@@ -67,10 +67,14 @@ class Packet:
 
 def render(obs):
     if obs["mode"] == "schema":
-        lines = ["# Live schema changes", "", f"Run result: **{obs['result']}**.", ""]
-        for case, evidence in obs.get("cases", {}).items():
-            lines.append(f"- {case}: capture {evidence['capture_behavior']}. "
-                         f"Code `{evidence['code']}`. Operator step: {evidence['operator_step']}.")
+        lines = ["# Live schema changes", "", f"Run result **{obs['result']}**.", ""]
+        cases = obs.get("cases", {})
+        for case, label in (("nullable", "Adding a nullable column"), ("incompatible", "Changing the column type")):
+            if case in cases:
+                evidence = cases[case]
+                lines.append(f"- {label}. Capture {evidence['capture_behavior']} with `{evidence['code']}`.")
+        if cases:
+            lines += ["", next(iter(cases.values()))["operator_step"]]
         if obs["result"] == "fail":
             lines += ["", f"The run stopped at `{obs['stage']}`. See observation.json for the failure."]
         return "\n".join(lines) + "\n"
