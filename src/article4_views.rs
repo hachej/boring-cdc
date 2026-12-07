@@ -295,13 +295,15 @@ fn guarded_query(
               AND generation=(SELECT generation FROM selected)
               AND logical_table_id=toFixedString('{table}', 64)
               AND (relation_schema_fingerprint!='{schema}' OR arrayExists(
-                  cell -> cell.2='explicit_value' AND (
-                      cell.1>={column_count} OR cell.3!=arrayElement([{oids}], toUInt64(cell.1)+1)
+                  cell -> cell.1>={column_count} OR if(
+                      cell.2='explicit_value',
+                      cell.3!=arrayElement([{oids}], toUInt64(cell.1)+1)
                       OR multiIf(
                           cell.3=16, tryBase64URLDecode(cell.5) NOT IN (unhex('00'), unhex('01')),
                           cell.3 IN (20, 21, 23), length(tryBase64URLDecode(cell.5))!=transform(cell.3, [20, 21, 23], [8, 2, 4], 0),
                           false
-                      )
+                      ),
+                      cell.3!=0 OR cell.4!=0 OR notEmpty(cell.5)
                   ), columns
               ))
         )>0 OR "
