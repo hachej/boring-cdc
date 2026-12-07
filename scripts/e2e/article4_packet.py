@@ -126,7 +126,8 @@ def render(obs):
         elif provider == "generated":
             lines += ["S3 timing uses the generated typed view. Python decoding supplies an independent "
                       "correctness check.", ""]
-        lines += ["Timings record the first observed query and the median of the warm repeats in "
+        warm_runs = obs.get("settings", {}).get("warm_runs", 5)
+        lines += [f"Timings record the first observed query and the median of {warm_runs} warm repeats in "
                   "randomized order when all repeats qualified. Each server query profile is keyed "
                   "by its log comment. Merge-time measurements require timestamped overlap on the "
                   "queried table. The fixture runs one query and one table merge at a time.", ""]

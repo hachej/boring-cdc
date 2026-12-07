@@ -200,8 +200,15 @@ def stop_at_baseline(fixture, packet, table, remaining_inserts, limit):
           f"{table} baseline or projected parts exceed the preflight bound")
 
 
+def deadline_reference(mode):
+    root = REPO / "evidence/article4"
+    medium = root / "probe-medium"
+    return medium if mode == "full" and (medium / "manifest.json").is_file() else root / "probe-large"
+
+
 def phase_deadlines(args, transaction_count):
-    probe = validator.validate(REPO / "evidence/article4/probe-large")
+    probe = validator.validate(deadline_reference(args.mode))
+    check(probe["mode"] == "probe" and probe["result"] == "pass", "deadline reference must be a passing probe")
     t = {name: float(probe["timings"][name]) for name in (
         "bootstrap_s", "baseline_delivery_s", "s3_full_scan_s", "catch_up_s",
     )}
@@ -474,9 +481,9 @@ def main():
         "ClickHouse HTTPS <SQL and scope parameters>",
     ], sorted([*inputs, CONFIG, DDL, CANONICAL, PREREQUISITES, "scripts/validate/article4_packet.py"]))
     packet.obs["hardware_start"] = hardware("/var/tmp")
-    packet.obs["settings"] = {"deadlines_s": deadlines, "deadline_reference": "probe-large",
-                              "deadline_reference_manifest_sha256": sha256(
-                                  REPO / "evidence/article4/probe-large/manifest.json"),
+    reference = deadline_reference(args.mode)
+    packet.obs["settings"] = {"deadlines_s": deadlines, "deadline_reference": reference.name,
+                              "deadline_reference_manifest_sha256": sha256(reference / "manifest.json"),
                               "pg_tls": False, "ch_tls": True, "unsafe_local_experiment": True,
                               "build_profile": "release", "merges_stopped_after_baseline": True,
                               "serial_submit_to_checkpoint": True}
