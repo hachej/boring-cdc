@@ -15,6 +15,7 @@ import time
 import urllib.error
 
 from article4_fixture import HISTORY, REPO, check, seconds
+from article4_packet import validator
 from article4_queries import (
     CANONICAL_SQL, FULL, NAIVE, digest, matches, oracle_analyst, s3_rows, scan_state, scope_parameters,
 )
@@ -23,7 +24,7 @@ from article4_queries import (
 STYLES = {"S0": HISTORY, "S1": FULL, "S2": FULL, "S2n": NAIVE, "S3": HISTORY}
 TABLE_FILTER = ("(database, table) IN (('boring_cdc','event_history_v1'),"
                 "('bench','orders_full'),('bench','orders_naive'))")
-WARM_RUNS = 5
+WARM_RUNS = validator.STABLE_WARM_RUNS
 RANDOM_SEED = 41302
 QUERY_SETTINGS = {
     "max_threads": 4,
@@ -209,8 +210,6 @@ def attempt(fixture, scope, task, sql, record, moment, oracle, deleted, predicte
             if style == "S1":
                 check(result["missing_keys"] == 0 and result["rows"] > 0,
                       "plain scan omitted current live keys")
-                if expected is not None:
-                    check(result["state_sha256"] == expected, "plain scan changed outside the merge window")
             elif style == "S2n":
                 record["predicted_items_keys_match"] = wrong == predicted and result["null_items"] == len(predicted)
                 check(matches(result, items=False) and record["predicted_items_keys_match"],
@@ -220,10 +219,9 @@ def attempt(fixture, scope, task, sql, record, moment, oracle, deleted, predicte
         else:
             result = list(rows)
             record.update(row_count=len(result), output_sha256=digest(result), analyst_result=result)
-            if style == "S1" and name == "A3":
-                result = sorted(result, key=lambda row: (row["status"], row["amount_cents"], row["items_md5"] or ""))
-            check(result == expected, f"{moment} {style} {name} differs from its reference")
-    record["verified"] = True
+            if expected is not None:
+                check(result == expected, f"{moment} {style} {name} differs from its reference")
+    record["verified"] = style != "S1" or moment == "M2"
 
 
 def classify(packet, moment, calls):
@@ -284,18 +282,39 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
                 fixture.ch(f"KILL QUERY WHERE query_id='{query_id}' SYNC")
 
     def stable(moment):
-        state, _, reference, _ = scan_state(
-            fixture.iter_rows(control_source("S1"), params=QUERY_SETTINGS), oracle, deleted, visible=visible,
-        )
-        reference["A3"].sort(key=lambda row: (row["status"], row["amount_cents"], row["items_md5"] or ""))
-        references = {**oracle_results, "S1": {**reference, "scan": state["state_sha256"]}}
+        for style in rng.sample(("S2", "S2n", "S3"), 3):
+            for _ in fixture.iter_rows(tasks[(style, "scan")], params=QUERY_SETTINGS):
+                pass
         for repeat in range(WARM_RUNS + 1):
             order = list(tasks)
             rng.shuffle(order)
             for task in order:
                 style, name = task
-                run(moment, task, repeat, references.get(style, {}).get(name))
+                run(moment, task, repeat, oracle_results.get(style, {}).get(name))
             print(f"{moment} completed timing round {repeat + 1} of {WARM_RUNS + 1}.", flush=True)
+        state, _, reference, _ = scan_state(
+            fixture.iter_rows(control_source("S1"), params=QUERY_SETTINGS), oracle, deleted, visible=visible,
+        )
+
+        def point_order(row):
+            return row["status"], row["amount_cents"], row["items_md5"] or ""
+
+        reference["A3"].sort(key=point_order)
+        for (style, name), samples in outputs[moment].items():
+            if style != "S1":
+                continue
+            for sample in samples:
+                if "failure" in sample:
+                    continue
+                if name == "scan":
+                    check(sample["output_sha256"] == state["state_sha256"],
+                          "plain scan changed outside the merge window")
+                else:
+                    result = sample["analyst_result"]
+                    if name == "A3":
+                        result = sorted(result, key=point_order)
+                    check(result == reference[name], f"{moment} S1 {name} differs from its reference")
+                sample["verified"] = True
 
     def during_merge(table, pool):
         stop = threading.Event()
@@ -385,6 +404,7 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
 def benchmark(fixture, packet, scope, oracle, deleted, predicted, visible, provider):
     install_view(fixture, scope, packet, provider)
     packet.obs["settings"].update(
+        benchmark_harness_version=validator.BALANCED_WARMUP_HARNESS_VERSION,
         warm_runs=WARM_RUNS, random_order_seed=RANDOM_SEED,
         client_timing="HTTPS request through result spool, with decoding and verification afterward",
         timed_account="fixture_admin", query_settings=QUERY_SETTINGS,

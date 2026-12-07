@@ -18,7 +18,7 @@ This is the article workload. Baseline parts were compacted before the mutation 
 
 Waiting for PostgreSQL commits took 28.195666 seconds in total. Waiting for durable capture took 417.404299 seconds after those commits. Waiting for ClickHouse delivery took another 123.922529 seconds.
 
-The canonical query with Python decoding took 61.864618 seconds during preflight.
+The canonical cross-check took 61.864618 seconds during preflight.
 
 Fixture wall time was 4315.649069 seconds.
 
@@ -32,7 +32,9 @@ M1 ran with merges stopped. M2 ran during a merge on the queried table. M3 ran a
 
 The keys with wrong C-naive items matched the predicted set.
 
-Timings record the first observed query and the median of 5 warm repeats in randomized order when all repeats qualified. Each server query profile is keyed by its log comment. Merge-time measurements require timestamped overlap on the queried table. The fixture runs one query and one table merge at a time.
+Compare query styles using the median of 5 warm repeats in randomized order when all repeats qualified. Each recorded server query profile is keyed by its log comment.
+
+M2 recorded 3 qualifying scans, and any unobserved M2 timing lacked recorded overlap with an active merge on the queried table.
 
 The generated view DDL has SHA-256 digest `2b6659579bcde9529192c3143a58d568a38ad4b0bdd55942a72769d71cfc949d`.
 
@@ -56,66 +58,86 @@ The generated view DDL has SHA-256 digest `2b6659579bcde9529192c3143a58d568a38ad
 | M3 | S2n | 195000 | 0 | 0 | 0 | 38002 | 38002 |
 | M3 | S3 | 195000 | 0 | 0 | 0 | 0 | — |
 
-## Analyst query latency
+## Warm median query latency in seconds
 
-| Moment | Style | Analyst query | First observed seconds | Warm median seconds |
-| --- | --- | --- | ---: | ---: |
-| M1 | S1 | A1 | 0.052273 | 0.049557 |
-| M1 | S1 | A2 | 0.101885 | 0.05466 |
-| M1 | S1 | A3 | 0.035682 | 0.05525 |
-| M1 | S1 | A4 | 0.5337 | 0.50804 |
-| M1 | S2 | A1 | 0.155407 | 0.126833 |
-| M1 | S2 | A2 | 0.136072 | 0.12381 |
-| M1 | S2 | A3 | 0.105818 | 0.074797 |
-| M1 | S2 | A4 | 0.8185 | 0.675578 |
-| M1 | S2n | A1 | 0.120344 | 0.105356 |
-| M1 | S2n | A2 | 0.130327 | 0.119978 |
-| M1 | S2n | A3 | 0.066164 | 0.075665 |
-| M1 | S2n | A4 | 0.542121 | 0.461579 |
-| M1 | S3 | A1 | 25.899343 | 25.135638 |
-| M1 | S3 | A2 | 25.471752 | 24.373171 |
-| M1 | S3 | A3 | 23.369459 | 24.095822 |
-| M1 | S3 | A4 | 27.80934 | 25.400817 |
-| M2 | S1 | A1 | — | — |
-| M2 | S1 | A2 | — | — |
-| M2 | S1 | A3 | — | — |
-| M2 | S1 | A4 | — | — |
-| M2 | S2 | A1 | — | — |
-| M2 | S2 | A2 | — | — |
-| M2 | S2 | A3 | — | — |
-| M2 | S2 | A4 | — | — |
-| M2 | S2n | A1 | — | — |
-| M2 | S2n | A2 | — | — |
-| M2 | S2n | A3 | — | — |
-| M2 | S2n | A4 | — | — |
-| M2 | S3 | A1 | — | — |
-| M2 | S3 | A2 | — | — |
-| M2 | S3 | A3 | — | — |
-| M2 | S3 | A4 | — | — |
-| M3 | S1 | A1 | 0.024777 | 0.021625 |
-| M3 | S1 | A2 | 0.030004 | 0.023328 |
-| M3 | S1 | A3 | 0.013518 | 0.017962 |
-| M3 | S1 | A4 | 0.798876 | 0.467872 |
-| M3 | S2 | A1 | 0.026218 | 0.029661 |
-| M3 | S2 | A2 | 0.036649 | 0.030297 |
-| M3 | S2 | A3 | 0.049318 | 0.064749 |
-| M3 | S2 | A4 | 0.373546 | 0.359742 |
-| M3 | S2n | A1 | 0.022274 | 0.029665 |
-| M3 | S2n | A2 | 0.024944 | 0.033642 |
-| M3 | S2n | A3 | 0.036559 | 0.03419 |
-| M3 | S2n | A4 | 0.335071 | 0.329896 |
-| M3 | S3 | A1 | 23.028008 | 21.36049 |
-| M3 | S3 | A2 | 21.93708 | 21.683183 |
-| M3 | S3 | A3 | 20.627005 | 21.569432 |
-| M3 | S3 | A4 | 21.263055 | 21.116713 |
+| Moment | Query | S0 | S1 | S2 | S2n | S3 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| M1 | scan | 30.049923 | 4.53607 | 2.469206 | 2.122032 | 26.02117 |
+| M1 | A1 | — | 0.049557 | 0.126833 | 0.105356 | 25.135638 |
+| M1 | A2 | — | 0.05466 | 0.12381 | 0.119978 | 24.373171 |
+| M1 | A3 | — | 0.05525 | 0.074797 | 0.075665 | 24.095822 |
+| M1 | A4 | — | 0.50804 | 0.675578 | 0.461579 | 25.400817 |
+| M2 | scan | — | — | — | — | — |
+| M2 | A1 | — | — | — | — | — |
+| M2 | A2 | — | — | — | — | — |
+| M2 | A3 | — | — | — | — | — |
+| M2 | A4 | — | — | — | — | — |
+| M3 | scan | 27.391674 | 2.041572 | 1.994409 | 1.598457 | 22.496672 |
+| M3 | A1 | — | 0.021625 | 0.029661 | 0.029665 | 21.36049 |
+| M3 | A2 | — | 0.023328 | 0.030297 | 0.033642 | 21.683183 |
+| M3 | A3 | — | 0.017962 | 0.064749 | 0.03419 | 21.569432 |
+| M3 | A4 | — | 0.467872 | 0.359742 | 0.329896 | 21.116713 |
 
-## Raw canonical scan latency
+## First-observed query latency
 
-| Moment | Raw canonical scan first observed seconds | Warm median seconds |
-| --- | ---: | ---: |
-| M1 | 33.814456 | 30.049923 |
-| M2 | — | — |
-| M3 | 26.840278 | 27.391674 |
+First-observed figures reflect unequal cache conditions because the harness scanned C-full before the timed rounds without equivalent scans of C-naive or S3.
+
+| Moment | Style | Query | First observed seconds |
+| --- | --- | --- | ---: |
+| M1 | S0 | scan | 33.814456 |
+| M1 | S1 | A1 | 0.052273 |
+| M1 | S1 | A2 | 0.101885 |
+| M1 | S1 | A3 | 0.035682 |
+| M1 | S1 | A4 | 0.5337 |
+| M1 | S1 | scan | 4.998799 |
+| M1 | S2 | A1 | 0.155407 |
+| M1 | S2 | A2 | 0.136072 |
+| M1 | S2 | A3 | 0.105818 |
+| M1 | S2 | A4 | 0.8185 |
+| M1 | S2 | scan | 2.663436 |
+| M1 | S2n | A1 | 0.120344 |
+| M1 | S2n | A2 | 0.130327 |
+| M1 | S2n | A3 | 0.066164 |
+| M1 | S2n | A4 | 0.542121 |
+| M1 | S2n | scan | 2.229911 |
+| M1 | S3 | A1 | 25.899343 |
+| M1 | S3 | A2 | 25.471752 |
+| M1 | S3 | A3 | 23.369459 |
+| M1 | S3 | A4 | 27.80934 |
+| M1 | S3 | scan | 30.595992 |
+| M2 | S1 | scan | 6.483653 |
+| M2 | S2n | scan | 2.572526 |
+| M2 | S3 | scan | 26.165739 |
+| M3 | S0 | scan | 26.840278 |
+| M3 | S1 | A1 | 0.024777 |
+| M3 | S1 | A2 | 0.030004 |
+| M3 | S1 | A3 | 0.013518 |
+| M3 | S1 | A4 | 0.798876 |
+| M3 | S1 | scan | 1.970908 |
+| M3 | S2 | A1 | 0.026218 |
+| M3 | S2 | A2 | 0.036649 |
+| M3 | S2 | A3 | 0.049318 |
+| M3 | S2 | A4 | 0.373546 |
+| M3 | S2 | scan | 2.343962 |
+| M3 | S2n | A1 | 0.022274 |
+| M3 | S2n | A2 | 0.024944 |
+| M3 | S2n | A3 | 0.036559 |
+| M3 | S2n | A4 | 0.335071 |
+| M3 | S2n | scan | 1.63827 |
+| M3 | S3 | A1 | 23.028008 |
+| M3 | S3 | A2 | 21.93708 |
+| M3 | S3 | A3 | 20.627005 |
+| M3 | S3 | A4 | 21.263055 |
+| M3 | S3 | scan | 23.676012 |
+
+## M3 point lookup (A3) ClickHouse read_rows
+
+| Style | First observed rows read | Warm min rows read | Warm max rows read |
+| --- | ---: | ---: | ---: |
+| S1 | 3359 | 3359 | 3359 |
+| S2 | 3359 | 3359 | 3359 |
+| S2n | 8192 | 8192 | 8192 |
+| S3 | 1348020 | 1348020 | 1348020 |
 
 ## Peak ClickHouse resource use by query style
 

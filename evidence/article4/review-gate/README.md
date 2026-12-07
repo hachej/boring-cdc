@@ -20,6 +20,6 @@ The last mutation reached durable capture 0.157335 seconds after the first mutat
 
 Waiting for PostgreSQL commits took 0.121182 seconds in total. Waiting for durable capture took 0.036141 seconds after those commits. Waiting for ClickHouse delivery took another 0.405581 seconds.
 
-The full S3 scan with Python decoding took 0.17454 seconds during preflight.
+The canonical cross-check took 0.17454 seconds during preflight.
 
 History contained 1 unchanged-TOAST cells.

@@ -30,7 +30,7 @@
     "scripts/validate/article4_packet.py": "8312d2ed2ea9012596e5444388fc2b7f00b8fca3a843aeb7815a77db69a1830a",
     "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
   },
-  "readme_renderer_sha256": "17c928f977a3d9c3337d44312856650fabfbe54435e158d7998c9edacce8e327",
+  "readme_renderer_sha256": "c4848e5ba1b516eb7070f0b1a590db3a81eba314ed4c71e2968b8a0473027c35",
   "tools": {
     "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
     "postgresql": "17.6 (Debian 17.6-2.pgdg13+1)",

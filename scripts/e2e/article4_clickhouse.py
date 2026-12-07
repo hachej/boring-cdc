@@ -382,11 +382,9 @@ ORDER BY name
                   lambda signature: spool.execute("SELECT 1 FROM visible WHERE signature=?", (signature,)).fetchone(),
                   args.s3_view)
         stage["timings"]["benchmark_s"] = seconds(time.monotonic() - begin)
-        naive_proofs = [item.get("predicted_items_keys_match")
-                        for name, item in stage["timed_query_results"].items()
-                        if "-S2n-scan-" in name and item["verified"]]
-        gates["naive_wrong_items_keys_match"] = bool(naive_proofs) and all(naive_proofs)
-        check(gates["naive_wrong_items_keys_match"], "naive wrong-items key set gate failed")
+        gates["naive_wrong_items_keys_match"] = False
+        validator.validate_naive_scans(stage)
+        gates["naive_wrong_items_keys_match"] = True
 
 
 def arguments():

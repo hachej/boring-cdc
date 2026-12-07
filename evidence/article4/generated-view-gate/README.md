@@ -16,7 +16,7 @@ The replay spool budget was 5368709120 bytes. The Docker free-space budget was 1
 
 Waiting for PostgreSQL commits took 0.10015 seconds in total. Waiting for durable capture took 0.039293 seconds after those commits. Waiting for ClickHouse delivery took another 0.386389 seconds.
 
-The canonical query with Python decoding took 0.19332 seconds during preflight.
+The canonical cross-check took 0.19332 seconds during preflight.
 
 Fixture wall time was 159.210298 seconds.
 

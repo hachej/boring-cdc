@@ -5,7 +5,7 @@
     "boring-cdc status --json"
   ],
   "files": {
-    "README.md": "cd6fa0af5e4183698bfcb3daeb4bb4ea57651be5f6f57f29cf53ba3d6d31da1c",
+    "README.md": "607d8f79a957b8945751662c7de2ee1c910eac27d0f37314aa2feeefe154e00e",
     "observation.json": "b257cd43a9f01034471e146b95f567cc0d4655f8f1aec24fa81f2482fa84f084",
     "queries.sql": "0be81b118f733dab61beb88e1e05f2ae85eb08a4294efa87aab3461efeb8267d",
     "samples/index.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
@@ -30,6 +30,7 @@
     "scripts/validate/article4_packet.py": "8312d2ed2ea9012596e5444388fc2b7f00b8fca3a843aeb7815a77db69a1830a",
     "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
   },
+  "readme_renderer_sha256": "c4848e5ba1b516eb7070f0b1a590db3a81eba314ed4c71e2968b8a0473027c35",
   "tools": {
     "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
     "postgresql": "17.6 (Debian 17.6-2.pgdg13+1)",

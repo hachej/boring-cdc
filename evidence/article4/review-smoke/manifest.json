@@ -9,7 +9,7 @@
     "ClickHouse HTTPS <SQL and scope parameters>"
   ],
   "files": {
-    "README.md": "09d558c875a65df3e0e46aaf0e6dfbf06004b7970e12b9dde6794e8942e77ac0",
+    "README.md": "1fc7dcb4ef1bfb8b174a6092e8cd4f942afed6862f41ccc848881a894fd09e60",
     "observation.json": "2030329be0e6432da46b4615a108082d269b8981e243e3ea9d4ba9c4ef9cfe72",
     "queries.sql": "1adaa043df8500056b96a6dd3a0ed452375960d6dbbe4c9e3e1a1c3fa4419161",
     "samples/canonical.json": "7b8c17e2a2b27859a16463b45ad3cbc8deadab3b96543f666b333cf0a82db358",
@@ -46,7 +46,7 @@
     "scripts/validate/article4_packet.py": "423e7f569d3649248a8c59f85db5239382037061c98892813630945bf19c3604",
     "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
   },
-  "readme_renderer_sha256": "e0f268edc03f28ce6c641c9f419b3c7ba388b5cc276e4203f3cf28eb410ebc2c",
+  "readme_renderer_sha256": "c4848e5ba1b516eb7070f0b1a590db3a81eba314ed4c71e2968b8a0473027c35",
   "tools": {
     "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
     "clickhouse": "25.8.2.29",

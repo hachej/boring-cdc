@@ -5,7 +5,7 @@
     "boring-cdc status --json"
   ],
   "files": {
-    "README.md": "53aa81da906cad2e35e89cf071658791f971bc68650462b6fd36a94cd5f512a5",
+    "README.md": "50cf9f0ce038d2b0d79648a1811f7fed04778afac1a589d336d5009b96724c58",
     "observation.json": "bc2ec808dfbbd7084e286a2ce83782383432f404bd6622019fa9d4334f8b19b3",
     "queries.sql": "0be81b118f733dab61beb88e1e05f2ae85eb08a4294efa87aab3461efeb8267d",
     "samples/index.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
@@ -30,6 +30,7 @@
     "scripts/validate/article4_packet.py": "8312d2ed2ea9012596e5444388fc2b7f00b8fca3a843aeb7815a77db69a1830a",
     "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
   },
+  "readme_renderer_sha256": "c4848e5ba1b516eb7070f0b1a590db3a81eba314ed4c71e2968b8a0473027c35",
   "tools": {
     "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
     "python": "3.13.3"

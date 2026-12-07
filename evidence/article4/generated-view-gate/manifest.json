@@ -10,7 +10,7 @@
     "<release-target>/examples/article4_views <run>/boring-cdc.toml <run>/state/boring.db"
   ],
   "files": {
-    "README.md": "7f8e31f285235823653987854a41339f86053ae59d33a08893acf77bae07e7dd",
+    "README.md": "6d8553c43c0de231b6e21b4c65de4fe3ba7385a79f5962a30debf5e80871a7a4",
     "observation.json": "6863172d75e183a1fbf5797fa51041ec4679b4bafb155444e41b03ff610a0a50",
     "queries.sql": "0be9cf36fea60993047eaeab2ef310342976e26eaab287ccab2b54742e12cdfd",
     "samples/canonical.json": "7b8c17e2a2b27859a16463b45ad3cbc8deadab3b96543f666b333cf0a82db358",
@@ -50,6 +50,7 @@
     "src/article4_views.rs": "10f001f5c771eb02ee4b5a00839e9d0047e5d195cdf47a46ee0685d57e29be82",
     "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
   },
+  "readme_renderer_sha256": "c4848e5ba1b516eb7070f0b1a590db3a81eba314ed4c71e2968b8a0473027c35",
   "tools": {
     "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
     "clickhouse": "25.8.2.29",
