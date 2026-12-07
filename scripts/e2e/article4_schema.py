@@ -111,6 +111,11 @@ def main():
             and case["later_commit_proof"]["process_alive_after_later_commit"]
             for case in cases.values()
         )
+        packet.obs["status_observed_in_both_cases"] = len(cases) == 2 and all(
+            case.get("status", {}).get("exit_code") == 0
+            and any(failure["retry_armed"] for failure in case["status"]["capture_failures"])
+            for case in cases.values()
+        )
         passed = rc == 0 and all(packet.obs["gates"].values())
         packet.obs.update(exit_code=0 if passed else 1, result="pass" if passed else "fail")
         if passed:

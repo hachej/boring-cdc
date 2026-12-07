@@ -301,7 +301,8 @@ export_capture_case() {
   local scenario=$1 status_rc=0
   mkdir -p "$M2_SCHEMA_CASE_OUT"
   cp -f "$work/${scenario}-result.json" "$work/${scenario}-safe-stop.json" "$M2_SCHEMA_CASE_OUT/"
-  (cd "$work/run"; "$binary" status --json) >"$work/status.out" 2>"$work/status.err" || status_rc=$?
+  (cd "$work/run"; env -u BORING_CDC_POSTGRES_PASSWORD_FILE "$binary" status --json) \
+    >"$work/status.out" 2>"$work/status.err" || status_rc=$?
   python3 - "$work/status.out" "$work/status.err" "$status_rc" <<'PY' >"$M2_SCHEMA_CASE_OUT/${scenario}-status.json"
 import json, re, sys
 from pathlib import Path
@@ -316,7 +317,7 @@ capture = [
     {key: failure[key] for key in ("failure_class", "attempt", "retry_armed")}
     for failure in data.get("failures", []) if failure["component"] == "capture"
 ]
-codes = re.findall(r"\b(?:M[0-9]|BCDC|E)_[A-Z0-9]+(?:_[A-Z0-9]+)+\b", Path(stderr).read_text())
+codes = re.findall(r"\b(?:M[0-9]|BCDC|E|CONFIG)_[A-Z0-9]+(?:_[A-Z0-9]+)+\b", Path(stderr).read_text())
 print(json.dumps({"code": status.get("code"), "freshness": data.get("freshness"),
                   "capture_failures": capture, "exit_code": int(status_rc), "stderr_codes": sorted(set(codes))}))
 PY
