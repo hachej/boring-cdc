@@ -86,12 +86,19 @@ def render(obs):
     lines += ["Both controls are synthetic test fixtures. Estuary was outside this experiment. "
               "C-full models an upstream fill. C-naive models the obvious way of writing a patch as "
               "a replacement row. S1 is a stale-read diagnostic.", ""]
-    if "seed_rows" in obs["workload"]:
-        w = obs["workload"]
-        lines += [f"The fixture seeded {w['seed_rows']} orders with {w['items_bytes']}-byte items "
-                  f"and planned {w['mutation_transactions']} mutation transactions.", ""]
-        if w.get("scale_reason"):
-            lines += [w["scale_reason"], ""]
+    w = obs["workload"]
+    seed = obs["storage"].get("postgres_seed")
+    if seed:
+        lines += [f"PostgreSQL recorded {seed['rows']} seeded orders with {seed['items_width']}-byte items.", ""]
+    if "completed_mutation_transactions" in w:
+        lines += [f"ClickHouse checkpointed {w['completed_mutation_transactions']} mutation transactions "
+                  f"with {w['delivered_mutation_events']} events.", ""]
+    if "connector_total_budget_bytes" in w:
+        lines += [f"The fixture config allows {w['concurrent_backfill_budget_bytes']} bytes for concurrent "
+                  f"backfill and {w['connector_total_budget_bytes']} bytes for total connector state. "
+                  "The preflight records free space for the Docker and journal volumes.", ""]
+    if w.get("scale_reason"):
+        lines += [w["scale_reason"], ""]
     t = obs["timings"]
     if "bootstrap_s" in t:
         lines += [f"Bootstrap reached a complete anchor in {t['bootstrap_s']} seconds.", ""]
@@ -107,37 +114,29 @@ def render(obs):
                   f"Waiting for ClickHouse delivery took another {t['delivery_wait_s']} seconds.", ""]
     if "s3_full_scan_s" in t:
         lines += [f"The full S3 scan with Python decoding took {t['s3_full_scan_s']} seconds during preflight.", ""]
-    if "sizing" in obs:
-        lines += ["| Probe seed rows | Bootstrap s | Baseline delivery s | Mutation catch-up s | History parts | Seed relation bytes |",
-                  "| ---: | ---: | ---: | ---: | ---: | ---: |"]
-        for probe in obs["sizing"]["probes"]:
-            lines.append(f"| {probe['seed_rows']} | {probe['bootstrap_s']} | {probe['baseline_delivery_s']} | "
-                         f"{probe['catch_up_s']} | {probe['history_parts']} | {probe['postgres_seed_bytes']} |")
-        lines += [""]
     if "unchanged_toast_cells" in obs:
         lines += [f"History contained {obs['unchanged_toast_cells']} unchanged-TOAST cells.", ""]
     if obs.get("moments"):
         lines += ["Correctness compares keyed rows with PostgreSQL. Wrong values count rows per key, "
-                  "so duplicates can contribute. S0 reports raw canonical scan latency only. "
-                  "S3 runs the unmodified canonical SQL and decodes and evaluates the analyst queries "
-                  "in Python. The preflight had already queried history. Warm samples use randomized execution "
-                  "order and existing cache state.", "",
-                  "| Moment | Style | Rows | Duplicate rows | Deleted rows | Wrong non-TOAST | Wrong items |",
-                  "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
-        for moment, results in obs["moments"].items():
-            for style, m in results["styles"].items():
-                c = m.get("correctness")
-                if c:
-                    lines.append(f"| {moment} | {style} | {c['rows']} | {c['duplicate_rows']} | "
-                                 f"{c['deleted_rows']} | {c['wrong_non_toast']} | {c['wrong_items']} |")
-                else:
-                    lines.append(f"| {moment} | {style} | {m['state']} | — | — | — | — |")
-        lines += ["", "See timings.json for first observed and warm samples, and storage.json for active parts, "
-                  "rows and bytes."]
-        if "M2" in obs["moments"]:
-            lines += ["Missing merge measurements mean the query lacked a verified overlap with an active merge "
-                      "on its own table. The first merge-time scans ran concurrently."]
-        lines += [""]
+                  "so duplicates can contribute. S0 reports raw canonical scan latency only.", ""]
+        provider = obs.get("settings", {}).get("s3_sql_provider")
+        if provider == "probe-sql":
+            lines += ["S3 timing uses a fixture SQL projection of the canonical query. "
+                      "Python decoding supplies an independent correctness check.", ""]
+        elif provider == "generated":
+            lines += ["S3 timing uses the generated typed view. Python decoding supplies an independent "
+                      "correctness check.", ""]
+        lines += ["Timings record the first observed query and the median of the warm repeats in "
+                  "randomized order when all repeats qualified. Each server query profile is keyed "
+                  "by its log comment. Merge-time measurements require timestamped overlap on the "
+                  "queried table. The fixture runs one query and one table merge at a time.", ""]
+    if "target_projection" in obs:
+        projection = obs["target_projection"]
+        lines += [f"The target wall-time projection is {projection['wall_s']} seconds. It scales "
+                  "phase rates from this probe and leaves the generated view and large-part readback "
+                  "costs to the article-scale run.", ""]
+    for table in validator.readme_tables(obs).values():
+        lines.extend([*table, ""])
     if obs["result"] == "fail":
         failure = obs.get("failure", {})
         lines += [f"The run stopped at `{obs['stage']}` with `{failure.get('type', 'run failure')}`. "

@@ -55,6 +55,60 @@ def numbers(value):
         yield Decimal(str(value))
 
 
+def readme_tables(obs):
+    tables = {}
+    if "sizing" in obs:
+        tables["sizing"] = (
+            "| Probe seed rows | Bootstrap s | Baseline delivery s | Mutation catch-up s | History parts | Seed relation bytes |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: |",
+            [tuple(probe[field] for field in ("seed_rows", "bootstrap_s", "baseline_delivery_s", "catch_up_s",
+                                             "history_parts", "postgres_seed_bytes"))
+             for probe in obs["sizing"]["probes"]],
+        )
+    if obs.get("moments"):
+        rows = []
+        for moment, results in sorted(obs["moments"].items()):
+            for style, entry in sorted(results["styles"].items()):
+                correctness = entry.get("correctness")
+                values = tuple(correctness[field] for field in (
+                    "rows", "duplicate_rows", "deleted_rows", "wrong_non_toast", "wrong_items"
+                )) if correctness else (entry["state"], "—", "—", "—", "—")
+                rows.append((moment, style, *values))
+        tables["correctness"] = (
+            "| Moment | Style | Rows | Duplicate rows | Deleted rows | Wrong non-TOAST | Wrong items |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: |", rows,
+        )
+    if "peak_clickhouse_memory_bytes" in obs:
+        tables["query_memory"] = (
+            "| Style | Peak ClickHouse query memory bytes |",
+            "| --- | ---: |", sorted(obs["peak_clickhouse_memory_bytes"].items()),
+        )
+    if "rates" in obs:
+        tables["rates"] = (
+            "| Delivery phase | Observed rows or events per second |",
+            "| --- | ---: |",
+            [(label, obs["rates"][field]) for label, field in (
+                ("Bootstrap rows", "bootstrap_rows_per_s"),
+                ("Baseline delivery rows", "baseline_delivery_rows_per_s"),
+                ("Serial mutation delivery events", "mutation_events_per_s"),
+                ("Mutation delivery wait events", "mutation_delivery_wait_events_per_s"),
+            )],
+        )
+    if "target_projection" in obs:
+        tables["target_projection"] = (
+            "| Target phase | Projected seconds |",
+            "| --- | ---: |", sorted(obs["target_projection"]["phase_s"].items()),
+        )
+    return {name: [header, align, *("| " + " | ".join(map(str, row)) + " |" for row in rows)]
+            for name, (header, align, rows) in tables.items()}
+
+
+def validate_tables(readme, obs):
+    expected = [line for table in readme_tables(obs).values() for line in table]
+    actual = [line.strip() for line in readme.splitlines() if line.strip().startswith("|")]
+    require(actual == expected, "README table cells differ from their named observation fields")
+
+
 def validate(root, secrets=()):
     paths = inventory(root)
     require(CORE | {"manifest.json"} <= paths.keys(), "missing required packet files")
@@ -76,8 +130,13 @@ def validate(root, secrets=()):
                 "missing successful-run samples")
         require(bool(paths["queries.sql"].read_text().strip()), "missing benchmark SQL")
         require(obs["gates"] and all(obs["gates"].values()), "one or more run gates failed")
+    readme = paths["README.md"].read_text()
+    validate_tables(readme, obs)
+    if "timed_query_results" in obs and obs["result"] == "pass":
+        require(all(record.get("verified") and {"read_rows", "memory_usage"} <= record["query_log"].keys()
+                    for record in obs["timed_query_results"].values()), "incomplete timed query attribution")
     available = set(numbers(obs))
-    prose = re.sub(r"(?<=\d),(?=\d{3}\b)", "", paths["README.md"].read_text())
+    prose = re.sub(r"(?<=\d),(?=\d{3}\b)", "", readme)
     missing = {token for token in NUMBER.findall(prose) if Decimal(token) not in available}
     require(not missing, f"README numbers missing from observation: {', '.join(sorted(missing))}")
     return obs

@@ -9,7 +9,7 @@
     "ClickHouse HTTPS <SQL and scope parameters>"
   ],
   "files": {
-    "README.md": "0fc89659f83533d25328208cc76c3dd761f5f4450e9d61a72d4ebc02dd8ad7de",
+    "README.md": "adf4547f7378a3957e51dd1fd8162b976ac91d098202b88341118ffc826f77e3",
     "observation.json": "851d0ddb00da40216dd1ecaead57ad8ffe0516247578da674919b9040f62b9f9",
     "queries.sql": "ad0f55231217cd4852b3b971524c47f0de247d3989956737f93e3d1322ec981c",
     "samples/index.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",

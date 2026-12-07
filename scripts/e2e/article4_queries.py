@@ -4,8 +4,10 @@ import base64
 import collections
 import hashlib
 import json
+import sqlite3
+import tempfile
 
-from article4_fixture import CANONICAL, HISTORY, REPO, check
+from article4_fixture import CANONICAL, HISTORY, REPO, SPOOL_BUDGET, check
 
 
 FULL = "bench.orders_full"
@@ -44,13 +46,16 @@ def decoded(row):
     return values
 
 
-def canonical(ch, scope, query_id=None):
-    params = {"param_capture_epoch": scope["capture_epoch"], "param_logical_table_id": scope["logical_table_id"]}
-    return ch.rows(CANONICAL_SQL, params=params, runtime=True, query_id=query_id)
+def scope_parameters(scope):
+    return {"param_capture_epoch": scope["capture_epoch"], "param_logical_table_id": scope["logical_table_id"]}
 
 
-def s3_rows(ch, scope, query_id=None):
-    return [decoded(row) for row in canonical(ch, scope, query_id)]
+def canonical(ch, scope, **settings):
+    return ch.iter_rows(CANONICAL_SQL, params={**scope_parameters(scope), **settings})
+
+
+def s3_rows(rows):
+    return map(decoded, rows)
 
 
 def read_oracle(ch):
@@ -67,28 +72,82 @@ def digest(rows):
     return hashlib.sha256(json.dumps(rows, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
 
+def oracle_digest(oracle):
+    checksum = hashlib.sha256()
+    for k in sorted(oracle):
+        checksum.update(row_signature(k, *oracle[k]))
+    return checksum.hexdigest()
+
+
 def items_hash(value):
     return None if value is None else hashlib.md5(value.encode(), usedforsecurity=False).hexdigest()
 
 
-def compare(rows, oracle, deleted):
-    counts = collections.Counter(row["id"] for row in rows)
-    actual = []
-    non_toast = wrong_items = 0
+def row_signature(key, status, amount, md5):
+    return bytes.fromhex(digest((key, status, amount, md5)))
+
+
+def scan_state(rows, oracle, deleted, *, visible=None, sample_key=None):
+    counts = collections.Counter()
+    by_status = collections.Counter()
+    sums = collections.Counter()
+    wrong_keys = set()
+    non_toast = wrong_items = empty = null = rows_read = checksum = 0
+    point = []
+    example = None
     for row in rows:
-        k = row["id"]
-        value = row["status"], row["amount_cents"], items_hash(row["items"])
-        actual.append((k, *value))
+        k, status, amount, items = (row[name] for name in FIELDS)
+        counts[k] += 1
+        rows_read += 1
+        value = status, amount, items_hash(items)
+        signature = row_signature(k, *value)
+        if visible is not None:
+            check(visible(signature), "plain scan returned a row absent from replay")
+        checksum += int.from_bytes(signature, "big")
+        by_status[status] += 1
+        sums[status] += amount
+        if k == 1:
+            point.append({"id": k, "status": status, "amount_cents": amount, "items_md5": value[2]})
+        if k == sample_key:
+            example = row
+        empty += items == ""
+        null += items is None
         if k in oracle:
             non_toast += value[:2] != oracle[k][:2]
-            wrong_items += value[2] != oracle[k][2]
-    return {
-        "rows": len(rows), "distinct_keys": len(counts), "duplicate_rows": len(rows) - len(counts),
+            if value[2] != oracle[k][2]:
+                wrong_items += 1
+                wrong_keys.add(k)
+    correctness = {
+        "rows": rows_read, "distinct_keys": len(counts), "duplicate_rows": rows_read - len(counts),
         "deleted_rows": sum(counts[k] for k in deleted), "missing_keys": len(oracle.keys() - counts.keys()),
         "extra_keys": len(counts.keys() - oracle.keys()), "wrong_non_toast": non_toast,
-        "wrong_items": wrong_items, "null_items": sum(row["items"] is None for row in rows),
-        "empty_items": sum(row["items"] == "" for row in rows),
-        "state_sha256": digest(sorted(actual, key=lambda row: (row[0], row[1], row[2], row[3] or ""))),
+        "wrong_items": wrong_items, "null_items": null, "empty_items": empty,
+        "state_sha256": f"{checksum % (1 << 256):064x}",
+        "wrong_items_keys_sha256": digest(sorted(wrong_keys)),
+    }
+    analyst = {
+        "A1": [{"status": s, "orders": by_status[s]} for s in sorted(by_status)],
+        "A2": [{"status": s, "cents": sums[s]} for s in sorted(sums)],
+        "A3": point, "A4": [{"null_or_empty": null + empty}],
+    }
+    return correctness, wrong_keys, analyst, example
+
+
+def oracle_analyst(oracle, null_keys):
+    by_status = collections.Counter()
+    sums = collections.Counter()
+    empty_hash = items_hash("")
+    null_or_empty = 0
+    for k, (status, amount, md5) in oracle.items():
+        by_status[status] += 1
+        sums[status] += amount
+        null_or_empty += k in null_keys or md5 == empty_hash
+    status, amount, md5 = oracle[1]
+    return {
+        "A1": [{"status": s, "orders": by_status[s]} for s in sorted(by_status)],
+        "A2": [{"status": s, "cents": sums[s]} for s in sorted(sums)],
+        "A3": [{"id": 1, "status": status, "amount_cents": amount, "items_md5": None if 1 in null_keys else md5}],
+        "A4": [{"null_or_empty": null_or_empty}],
     }
 
 
@@ -129,52 +188,45 @@ def scope_and_seed_selector(ch, anchor, packet):
 
 
 def history_rows(ch, predicate):
-    return ch.rows(f"""
+    return ch.iter_rows(f"""
 SELECT * FROM {HISTORY}
 WHERE {predicate}
-ORDER BY {SOURCE_ORDER} SETTINGS output_format_json_named_tuples_as_objects=0
+ORDER BY {SOURCE_ORDER}
+SETTINGS output_format_json_named_tuples_as_objects=0, max_bytes_before_external_sort=268435456
 """)
 
 
-def toast_proof(history, oracle, state, keys, packet):
+def toast_proof(named_history, oracle, keys, packet):
     proofs = {}
-    packet.obs["unchanged_toast_cells"] = sum(
-        c[1] == "unchanged_toast" for row in history for c in row["columns"]
-    )
-    packet.obs["gates"]["global_unchanged_toast"] = packet.obs["unchanged_toast_cells"] > 0
-    check(packet.obs["gates"]["global_unchanged_toast"], "history has zero unchanged-TOAST cells")
-    final_rows = {row["id"]: row for row in state}
+    gates = packet.obs["gates"]
+    gates["global_unchanged_toast"] = packet.obs["unchanged_toast_cells"] > 0
+    check(gates["global_unchanged_toast"], "history has zero unchanged-TOAST cells")
     for k, (expected_patches, edited) in keys.items():
         explicit = []
         patches = []
-        predecessor = None
-        for row in history:
-            if key(row) != k:
-                continue
+        for row in named_history[k]:
             cell = next((c for c in row["columns"] if c[0] == 3), None)
             if cell is None:
                 continue
             if cell[1] == "explicit_value":
-                predecessor = row
-                explicit.append(row)
-            elif cell[1] == "unchanged_toast" and predecessor is not None:
-                patches.append((predecessor, row))
-        reconstructed = items_hash(final_rows[k]["items"])
+                explicit.append((row, cell))
+            elif cell[1] == "unchanged_toast" and explicit:
+                patches.append((explicit[-1], row))
         oracle_hash = oracle[k][2]
-        matched = len(patches) == expected_patches and len(explicit) >= (2 if edited else 1) and reconstructed == oracle_hash
+        reconstructed = None
         if patches:
-            matched &= items_hash(cell_value(next(c for c in patches[-1][0]["columns"] if c[0] == 3))) == oracle_hash
-        if edited and patches:
-            matched &= patches[-1][0]["operation"] == "update"
+            (before, cell), patch = patches[-1]
+            reconstructed = items_hash(cell_value(cell))
+            packet.sample(f"toast-key-{k}", {"before": before, "patch": patch, "postgres_items_md5": oracle_hash,
+                                           "reconstructed_items_md5": reconstructed})
+        matched = (len(patches) == expected_patches and len(explicit) >= (2 if edited else 1)
+                   and reconstructed == oracle_hash and (not edited or before["operation"] == "update"))
         proofs[str(k)] = {"explicit_predecessors": len(explicit), "patches_with_predecessor": len(patches),
-                          "expected_patches": expected_patches, "edited_then_patched": edited, "postgres_md5": oracle_hash,
-                          "reconstructed_md5": reconstructed, "pass": matched}
-        if patches:
-            packet.sample(f"toast-key-{k}", {"before": patches[-1][0], "patch": patches[-1][1],
-                                          "decoded_result": final_rows[k], "postgres_items_md5": oracle_hash})
+                          "expected_patches": expected_patches, "edited_then_patched": edited,
+                          "postgres_md5": oracle_hash, "reconstructed_md5": reconstructed, "pass": matched}
     packet.obs["toast_keys"] = proofs
-    packet.obs["gates"]["named_toast_keys"] = all(proof["pass"] for proof in proofs.values())
-    check(packet.obs["gates"]["named_toast_keys"], "named-key TOAST proof failed")
+    gates["named_toast_keys"] = all(proof["pass"] for proof in proofs.values())
+    check(gates["named_toast_keys"], "named-key TOAST proof failed")
 
 
 def create_controls(ch, packet):
@@ -186,35 +238,63 @@ ENGINE=ReplacingMergeTree(version,is_deleted) ORDER BY id
 SETTINGS fsync_after_insert=1,fsync_part_directory=1"""
         packet.sql[f"Control fixture {table}"] = ddl
         ch.ch(ddl)
-        ch.ch(f"SYSTEM STOP MERGES {table}")
 
 
-def replay_controls(ch, history):
+def stage_controls(db, history):
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    db.execute(f"PRAGMA max_page_count={SPOOL_BUDGET // page_size}")
+    db.executescript("""
+PRAGMA journal_mode=OFF;
+PRAGMA synchronous=OFF;
+CREATE TABLE previous_items (id INTEGER PRIMARY KEY, items TEXT);
+CREATE TABLE batches (batch TEXT PRIMARY KEY, origin INTEGER, first_rank INTEGER);
+CREATE TABLE spool (batch TEXT, rank INTEGER, full BLOB, naive BLOB, PRIMARY KEY (batch, rank));
+CREATE TABLE visible (signature BLOB PRIMARY KEY);
+""")
     seen = set()
-    explicit = {}
-    batches = collections.defaultdict(lambda: ([], []))
+    physical_rows = 0
     for row in history:
+        physical_rows += 1
         event = row["connector_event_id"]
         if event in seen:
             continue
         seen.add(event)
         k = key(row)
         deleted = row["mutation_kind"] == "delete"
-        explicit_values = {FIELDS[c[0]]: cell_value(c) for c in row["columns"]
-                           if c[1] != "unchanged_toast"}
-        check(explicit_values.get("id", k) == k, "history cell id differs from key")
-        for control, target in zip(("full", "naive"), batches[row["batch_id"]]):
-            values = {**(explicit.get(k, {}) if control == "full" else {}), **explicit_values}
-            if deleted:
-                values = {"status": "", "amount_cents": 0, "items": None}
-            target.append({**values, "id": k, "version": len(seen), "is_deleted": int(deleted)})
+        explicit = {FIELDS[c[0]]: cell_value(c) for c in row["columns"] if c[1] != "unchanged_toast"}
+        check(explicit.get("id", k) == k, "history cell id differs from key")
+        base = {"id": k, "status": "", "amount_cents": 0, "items": None,
+                "version": len(seen), "is_deleted": int(deleted)}
+        naive = base if deleted else {**base, **explicit}
+        full = naive
         if deleted:
-            explicit.pop(k, None)
+            db.execute("DELETE FROM previous_items WHERE id=?", (k,))
+        elif "items" in explicit:
+            db.execute("INSERT OR REPLACE INTO previous_items VALUES (?,?)", (k, explicit["items"]))
         else:
-            explicit[k] = {**explicit.get(k, {}), **explicit_values}
-    for full, naive in batches.values():
-        for table, rows in ((FULL, full), (NAIVE, naive)):
-            ch.ch(f"INSERT INTO {table} FORMAT JSONEachRow\n" +
-                  "\n".join(json.dumps(row, separators=(",", ":")) for row in rows))
-    return {"unique_events": len(seen), "history_replays_dropped": len(history) - len(seen),
-            "nonempty_batches_per_control": len(batches)}
+            previous = db.execute("SELECT items FROM previous_items WHERE id=?", (k,)).fetchone()
+            check(previous is not None, "control row lacks explicit TOAST predecessor")
+            full = {**naive, "items": previous[0]}
+        if not deleted:
+            db.execute("INSERT OR IGNORE INTO visible VALUES (?)", (
+                row_signature(k, full["status"], full["amount_cents"], items_hash(full["items"])),
+            ))
+        batch = row["batch_id"]
+        db.execute("INSERT OR IGNORE INTO batches VALUES (?,?,?)", (batch, row["origin_rank"], len(seen)))
+        db.execute("INSERT INTO spool VALUES (?,?,?,?)", (batch, len(seen), *[
+            (json.dumps(values, separators=(",", ":")) + "\n").encode() for values in (full, naive)
+        ]))
+    db.commit()
+    return {"unique_events": len(seen), "history_replays_dropped": physical_rows - len(seen),
+            "nonempty_batches_per_control": db.execute("SELECT count(*) FROM batches").fetchone()[0]}
+
+
+def replay_controls(ch, db, origin):
+    batches = db.execute("SELECT batch FROM batches WHERE origin=? ORDER BY first_rank", (origin,))
+    for (batch,) in batches:
+        for column, table in (("full", FULL), ("naive", NAIVE)):
+            with tempfile.TemporaryFile(dir=ch.work) as body:
+                for (line,) in db.execute(f"SELECT {column} FROM spool WHERE batch=? ORDER BY rank", (batch,)):
+                    body.write(line)
+                body.seek(0)
+                ch.ch(f"INSERT INTO {table} FORMAT JSONEachRow", data=body)

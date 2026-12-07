@@ -26,7 +26,10 @@ CONFIG = "tests/fixtures/m1_config/representative.toml"
 DDL = "contracts/clickhouse/ddl.sql"
 CANONICAL = "contracts/clickhouse/canonical-query.sql"
 PREREQUISITES = "scripts/setup/durable_simple_prerequisites.sql"
-BACKFILL_BUDGET = 200_000_000
+BACKFILL_BUDGET = 4 * 1024**3
+STATE_BUDGET = 12 * 1024**3
+SPOOL_BUDGET = 5 * 1024**3
+DOCKER_BUDGET = 10 * 1024**3
 ITEMS_BYTES = 3072
 CHUNK_ROWS = 256
 CODES = re.compile(r"\b(?:M[0-9]|BCDC|E)_[A-Z0-9]+(?:_[A-Z0-9]+)+\b")
@@ -60,10 +63,10 @@ def wait_until(read, timeout, what, alive=lambda: None):
 
 
 class Fixture:
-    def __init__(self, work, packet, timeout):
+    def __init__(self, work, packet, deadlines):
         self.work = work
         self.packet = packet
-        self.timeout = timeout
+        self.deadlines = deadlines
         self.run_dir = work / "run"
         self.journal = self.run_dir / "state/boring.db"
         self.log = work / "connector.log"
@@ -88,9 +91,9 @@ class Fixture:
             content = content.replace(secret, "<redacted>")
         return content
 
-    def command(self, args, data=None, *, env=None, cwd=REPO, timeout=120):
+    def command(self, args, data=None, *, env=None, cwd=REPO, timeout=None):
         result = subprocess.run(args, input=data, text=True, capture_output=True,
-                                env=env or self.env, cwd=cwd, timeout=timeout)
+                                env=env or self.env, cwd=cwd, timeout=timeout or self.deadlines["subprocess_s"])
         if result.returncode:
             diagnostic = self.redact(result.stderr.strip() or result.stdout.strip())
             raise RuntimeError(f"{Path(args[0]).name} exited {result.returncode}: {diagnostic[-1800:]}")
@@ -108,25 +111,40 @@ class Fixture:
             sql, env={**self.env, "PGPASSWORD": self.credentials[role]},
         )
 
-    def ch(self, sql, *, runtime=False, params=None, fmt="JSONEachRow", query_id=None):
+    @contextlib.contextmanager
+    def ch_response(self, sql, *, runtime=False, params=None, fmt="JSONEachRow",
+                    query_id=None, data=None, stream=False):
         user, role = ("boring_cdc_runtime", "ch_runtime") if runtime else ("fixture_admin", "ch_admin")
-        settings = {"default_format": fmt, "wait_end_of_query": "1",
+        settings = {"default_format": fmt, "wait_end_of_query": "0" if stream else "1",
                     "output_format_json_quote_64bit_integers": "0", **(params or {})}
+        headers = {"X-ClickHouse-User": user, "X-ClickHouse-Key": self.credentials[role]}
         if query_id is not None:
-            settings["query_id"] = query_id
+            settings.update(query_id=query_id, log_comment=query_id)
+        if data is not None:
+            settings["query"] = sql
+            headers["Content-Length"] = str(os.fstat(data.fileno()).st_size)
         request = urllib.request.Request(
-            f"{self.endpoint}/?{urllib.parse.urlencode(settings)}", data=sql.encode(),
-            headers={"X-ClickHouse-User": user, "X-ClickHouse-Key": self.credentials[role]},
+            f"{self.endpoint}/?{urllib.parse.urlencode(settings)}",
+            data=sql.encode() if data is None else data, headers=headers,
         )
         try:
-            with urllib.request.urlopen(request, context=self.ssl, timeout=self.timeout) as response:
-                return response.read().decode()
+            with urllib.request.urlopen(request, context=self.ssl,
+                                        timeout=self.deadlines["http_s"]) as response:
+                yield response
         except urllib.error.HTTPError as error:
-            message = self.redact(error.read().decode(errors="replace"))
+            message = self.redact(error.read(4096).decode(errors="replace"))
             raise RuntimeError(f"ClickHouse HTTP {error.code}: {message[-1800:]}") from None
 
+    def ch(self, sql, **kwargs):
+        with self.ch_response(sql, **kwargs) as response:
+            return response.read().decode()
+
+    def iter_rows(self, sql, **kwargs):
+        with self.ch_response(sql, stream=True, **kwargs) as response:
+            yield from map(json.loads, response)
+
     def rows(self, sql, **kwargs):
-        return [json.loads(line) for line in self.ch(sql, **kwargs).splitlines() if line]
+        return list(self.iter_rows(sql, **kwargs))
 
     def ch_scalar(self, sql):
         return self.ch(sql, fmt="TabSeparated").strip()
@@ -134,6 +152,24 @@ class Fixture:
     def ch_admin_ddl(self, sql):
         return self.docker("exec", "-i", self.ch_name, "clickhouse-client", "--user", "fixture_admin",
                            "--password", self.credentials["ch_admin"], "--multiquery", data=sql)
+
+    def disk_preflight(self):
+        docker_root = Path(self.docker("info", "--format", "{{.DockerRootDir}}"))
+        requirements = {"journal": (self.work, STATE_BUDGET + SPOOL_BUDGET),
+                        "docker": (docker_root, DOCKER_BUDGET)}
+        volumes = {}
+        for role, (path, budget) in requirements.items():
+            fs = os.statvfs(path)
+            volumes[role] = {"device": fs.f_fsid, "free_bytes": fs.f_bavail * fs.f_frsize,
+                             "required_bytes": budget}
+        shared = volumes["docker"]["device"] == volumes["journal"]["device"]
+        self.packet.obs["disk_preflight"] = {"shared_volume": shared, "volumes": volumes}
+        if shared:
+            check(volumes["docker"]["free_bytes"] >= sum(v["required_bytes"] for v in volumes.values()),
+                  "insufficient shared Docker and journal disk space")
+        else:
+            check(all(v["free_bytes"] >= v["required_bytes"] for v in volumes.values()),
+                  "insufficient Docker or journal disk space")
 
     def provision(self):
         pg_password = self.work / "pg-password"
@@ -221,7 +257,6 @@ class Fixture:
             f"GRANT INSERT ON {HISTORY} TO boring_cdc_runtime;"
             "GRANT INSERT ON boring_cdc.batch_markers_v1 TO boring_cdc_runtime;"
         )
-        self.ch(f"SYSTEM STOP MERGES {HISTORY}")
 
     def seed(self, rows):
         psql_args = [arg for role in ("admin", "runtime", "control", "application")
@@ -243,14 +278,15 @@ INSERT INTO public.orders
 SELECT id, 'created', id * 17 - 31, public.article4_items('seed', id)
 FROM generate_series(1, {rows}) AS id;
 """)
-        size, width, inline = map(int, self.pg("""
-SELECT pg_total_relation_size('public.orders'), min(octet_length(items)),
+        size, observed_rows, width, toast_heap = map(int, self.pg("""
+SELECT pg_total_relation_size('public.orders'), count(*), min(octet_length(items)),
        (SELECT pg_relation_size(reltoastrelid) FROM pg_class WHERE oid='public.orders'::regclass)
 FROM public.orders
 """).split("|"))
-        check(width == ITEMS_BYTES and inline > 0, "source fixture lacks out-of-line TOAST")
+        check(observed_rows == rows and width == ITEMS_BYTES and toast_heap > 0,
+              "source fixture row count or out-of-line TOAST differs from the workload")
         self.packet.obs["storage"]["postgres_seed"] = {
-            "bytes": size, "rows": rows, "items_width": width, "toast_heap_bytes": inline,
+            "bytes": size, "rows": observed_rows, "items_width": width, "toast_heap_bytes": toast_heap,
         }
         check(size < BACKFILL_BUDGET, "fixture relation exceeds concurrent-backfill byte budget")
 
@@ -275,6 +311,8 @@ FROM public.orders
         replacements = {
             'total = "numeric:nullable"': 'status = "text:not-null", amount_cents = "int8:not-null", items = "text:not-null"',
             "chunk_rows = 1000": f"chunk_rows = {CHUNK_ROWS}",
+            "concurrent_backfill_bytes = 200000000": f"concurrent_backfill_bytes = {BACKFILL_BUDGET}",
+            "total_bytes = 1000000000": f"total_bytes = {STATE_BUDGET}",
             "127.0.0.1:8787": f"127.0.0.1:{status}",
             "127.0.0.1:8788": f"127.0.0.1:{metrics}",
             "https://clickhouse.local:8443": self.endpoint,
