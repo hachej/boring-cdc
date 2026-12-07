@@ -1,0 +1,37 @@
+{
+  "command_templates": [
+    "TMPDIR=/var/tmp BCDC_ARTICLE4_SCHEMA_ROWS=<rows> scripts/e2e/article4_schema.sh --packet <path>",
+    "M2_SCHEMA_SEED_ROWS=<rows> M2_SCHEMA_SAFE_STOP_OUT=<path> M2_SCHEMA_CASE_OUT=<path> scripts/acceptance/schema_change_live.sh",
+    "boring-cdc status --json"
+  ],
+  "files": {
+    "README.md": "53aa81da906cad2e35e89cf071658791f971bc68650462b6fd36a94cd5f512a5",
+    "observation.json": "bc2ec808dfbbd7084e286a2ce83782383432f404bd6622019fa9d4334f8b19b3",
+    "queries.sql": "0be81b118f733dab61beb88e1e05f2ae85eb08a4294efa87aab3461efeb8267d",
+    "samples/index.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "storage.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "timings.json": "18af1beb79513396611908349c805bfdfa6788e77b9a58077a4cc1a3fde85693",
+    "workload.json": "6497ec16e2feeb7d4e004a61d771708634992d240af5a1d75eeeaa9ed6700e18"
+  },
+  "git_commit": "174722c90e39ccc8816b49df698dcf67221d54d4",
+  "images": {
+    "postgresql": {
+      "local_image_id": "sha256:50903ccdcab597707a1f61c7ae016a06b0b548da53a6f7ad716d56b072bedba0",
+      "pinned_reference": "docker.io/library/postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929"
+    }
+  },
+  "input_sha256": {
+    "compose.yaml": "a011b2853414ee065dfacd2f42cf3e3ac0d218ffa01b1d44061705f4757edeec",
+    "scripts/acceptance/schema_change_live.sh": "9facac7f80be1a815f4a51324be0abcccdde0b682b253130968753bbdfb326e4",
+    "scripts/e2e/article4_packet.py": "16307db7f8711b5c295f666a6c5461ba229cac7d9b95295043a4c59c9f931444",
+    "scripts/e2e/article4_schema.py": "f6fa9da0016e86ee066bb57e45ae2321ec42efb96ec5fda144b2a18f8d0f0026",
+    "scripts/e2e/article4_schema.sh": "2ac8e684cefef3d5a2f6aa122bcec362101867cd789f9e1d58cc4f45da8367f2",
+    "scripts/setup/durable_simple_prerequisites.sql": "87b668f5d4c233d79139630d0aaca0250984137451228bbd35a9b22411295149",
+    "scripts/validate/article4_packet.py": "8312d2ed2ea9012596e5444388fc2b7f00b8fca3a843aeb7815a77db69a1830a",
+    "tests/fixtures/m1_config/representative.toml": "0d93f200019fc65b5f27bc36234b7491f97b38699cc7346694569e36cd63ca5d"
+  },
+  "tools": {
+    "cargo": "cargo 1.89.0 (c24e10642 2025-06-23)",
+    "python": "3.13.3"
+  }
+}

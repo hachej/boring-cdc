@@ -1,0 +1,4 @@
+{
+  "destination": "unused ClickHouse endpoint",
+  "seed_rows_per_case": 10000
+}
