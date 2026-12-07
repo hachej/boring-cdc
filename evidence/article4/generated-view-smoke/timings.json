@@ -1,0 +1,1086 @@
+{
+  "baseline_compaction_s": 0.068221,
+  "baseline_delivery_s": 1.423836,
+  "benchmark_s": 27.855342,
+  "bootstrap_s": 1.097726,
+  "capture_s": 4.299643,
+  "capture_wait_s": 0.820655,
+  "catch_up_s": 4.640731,
+  "control_replay_s": 1.196906,
+  "delivery_tail_s": 0.341088,
+  "delivery_wait_s": 3.078959,
+  "fixture_total_s": 42.567831,
+  "late_history_readbacks": [
+    {
+      "batch_id": "46a090d87582469d30b31a9a911c21a684b17da1d49168caf0d2968c5d3fc83a",
+      "event_time_microseconds": "2026-12-07 22:09:36.043146",
+      "phase": "snapshot",
+      "query_duration_ms": 20,
+      "read_bytes": 1219715,
+      "read_rows": 512,
+      "result_rows": 256
+    },
+    {
+      "batch_id": "46a090d87582469d30b31a9a911c21a684b17da1d49168caf0d2968c5d3fc83a",
+      "event_time_microseconds": "2026-12-07 22:09:36.145267",
+      "phase": "snapshot",
+      "query_duration_ms": 15,
+      "read_bytes": 1203323,
+      "read_rows": 256,
+      "result_rows": 256
+    },
+    {
+      "batch_id": "cdf5da4c3441d19764f3b8213018190a5a135d82db29aec624f035a9c795f0a5",
+      "event_time_microseconds": "2026-12-07 22:09:38.156652",
+      "phase": "wal",
+      "query_duration_ms": 8,
+      "read_bytes": 92936,
+      "read_rows": 752,
+      "result_rows": 80
+    },
+    {
+      "batch_id": "cdf5da4c3441d19764f3b8213018190a5a135d82db29aec624f035a9c795f0a5",
+      "event_time_microseconds": "2026-12-07 22:09:38.229585",
+      "phase": "wal",
+      "query_duration_ms": 6,
+      "read_bytes": 49904,
+      "read_rows": 80,
+      "result_rows": 80
+    },
+    {
+      "batch_id": "1967f31e77b164e0a1b92a6b880f10d99ba19d3bef2fce2c9ac8f2e6fd291b74",
+      "event_time_microseconds": "2026-12-07 22:09:40.198433",
+      "phase": "wal",
+      "query_duration_ms": 10,
+      "read_bytes": 97037,
+      "read_rows": 787,
+      "result_rows": 10
+    },
+    {
+      "batch_id": "1967f31e77b164e0a1b92a6b880f10d99ba19d3bef2fce2c9ac8f2e6fd291b74",
+      "event_time_microseconds": "2026-12-07 22:09:40.280974",
+      "phase": "wal",
+      "query_duration_ms": 8,
+      "read_bytes": 47253,
+      "read_rows": 10,
+      "result_rows": 10
+    },
+    {
+      "batch_id": "538518a3ab3cfb9fa2115c789805e47692f161d025b072d59eca238c77c76dc2",
+      "event_time_microseconds": "2026-12-07 22:09:40.702486",
+      "phase": "wal",
+      "query_duration_ms": 11,
+      "read_bytes": 55783,
+      "read_rows": 789,
+      "result_rows": 2
+    },
+    {
+      "batch_id": "538518a3ab3cfb9fa2115c789805e47692f161d025b072d59eca238c77c76dc2",
+      "event_time_microseconds": "2026-12-07 22:09:40.777879",
+      "phase": "wal",
+      "query_duration_ms": 6,
+      "read_bytes": 5351,
+      "read_rows": 2,
+      "result_rows": 2
+    },
+    {
+      "batch_id": "ca5c325d29db44522a8a80f2510f78288cdca68285df3c80fb0d4e427f558677",
+      "event_time_microseconds": "2026-12-07 22:09:41.206480",
+      "phase": "wal",
+      "query_duration_ms": 10,
+      "read_bytes": 51268,
+      "read_rows": 790,
+      "result_rows": 1
+    },
+    {
+      "batch_id": "ca5c325d29db44522a8a80f2510f78288cdca68285df3c80fb0d4e427f558677",
+      "event_time_microseconds": "2026-12-07 22:09:41.285147",
+      "phase": "wal",
+      "query_duration_ms": 8,
+      "read_bytes": 700,
+      "read_rows": 1,
+      "result_rows": 1
+    }
+  ],
+  "mutation_batches": [
+    {
+      "capture_to_checkpoint_s": 0.276157,
+      "checkpoint_seq": 81,
+      "commit_to_capture_s": 0.180083,
+      "commit_to_checkpoint_s": 0.45624,
+      "end_lsn": "0000000001B25118",
+      "event_count": 80,
+      "first_seq": 2,
+      "kind": "lifecycle",
+      "last_seq": 81,
+      "submit_to_commit_s": 0.073056,
+      "xid": 767
+    },
+    {
+      "capture_to_checkpoint_s": 0.273296,
+      "checkpoint_seq": 161,
+      "commit_to_capture_s": 0.217728,
+      "commit_to_checkpoint_s": 0.491024,
+      "end_lsn": "0000000001B295B8",
+      "event_count": 80,
+      "first_seq": 82,
+      "kind": "lifecycle",
+      "last_seq": 161,
+      "submit_to_commit_s": 0.090238,
+      "xid": 768
+    },
+    {
+      "capture_to_checkpoint_s": 0.269884,
+      "checkpoint_seq": 241,
+      "commit_to_capture_s": 0.180699,
+      "commit_to_checkpoint_s": 0.450583,
+      "end_lsn": "0000000001B2CEA8",
+      "event_count": 80,
+      "first_seq": 162,
+      "kind": "lifecycle",
+      "last_seq": 241,
+      "submit_to_commit_s": 0.074404,
+      "xid": 769
+    },
+    {
+      "capture_to_checkpoint_s": 0.323415,
+      "checkpoint_seq": 245,
+      "commit_to_capture_s": 0.033857,
+      "commit_to_checkpoint_s": 0.357271,
+      "end_lsn": "0000000001B2FBB0",
+      "event_count": 4,
+      "first_seq": 242,
+      "kind": "items_edit",
+      "last_seq": 245,
+      "submit_to_commit_s": 0.099519,
+      "xid": 770
+    },
+    {
+      "capture_to_checkpoint_s": 0.374434,
+      "checkpoint_seq": 246,
+      "commit_to_capture_s": 0.034537,
+      "commit_to_checkpoint_s": 0.408971,
+      "end_lsn": "0000000001B2FC90",
+      "event_count": 1,
+      "first_seq": 246,
+      "kind": "post_edit_patch",
+      "last_seq": 246,
+      "submit_to_commit_s": 0.068779,
+      "xid": 771
+    },
+    {
+      "capture_to_checkpoint_s": 0.482184,
+      "checkpoint_seq": 267,
+      "commit_to_capture_s": 0.064921,
+      "commit_to_checkpoint_s": 0.547105,
+      "end_lsn": "0000000001B30BC8",
+      "event_count": 20,
+      "first_seq": 248,
+      "kind": "delete",
+      "last_seq": 267,
+      "submit_to_commit_s": 0.083004,
+      "xid": 773
+    },
+    {
+      "capture_to_checkpoint_s": 0.317613,
+      "checkpoint_seq": 277,
+      "commit_to_capture_s": 0.066466,
+      "commit_to_checkpoint_s": 0.38408,
+      "end_lsn": "0000000001B39538",
+      "event_count": 10,
+      "first_seq": 268,
+      "kind": "insert",
+      "last_seq": 277,
+      "submit_to_commit_s": 0.076154,
+      "xid": 774
+    },
+    {
+      "capture_to_checkpoint_s": 0.420888,
+      "checkpoint_seq": 279,
+      "commit_to_capture_s": 0.007049,
+      "commit_to_checkpoint_s": 0.427938,
+      "end_lsn": "0000000001B3A3F0",
+      "event_count": 2,
+      "first_seq": 278,
+      "kind": "key_change",
+      "last_seq": 279,
+      "submit_to_commit_s": 0.079187,
+      "xid": 775
+    },
+    {
+      "capture_to_checkpoint_s": 0.341088,
+      "checkpoint_seq": 280,
+      "commit_to_capture_s": 0.035315,
+      "commit_to_checkpoint_s": 0.376403,
+      "end_lsn": "0000000001B3A4C8",
+      "event_count": 1,
+      "first_seq": 280,
+      "kind": "terminal",
+      "last_seq": 280,
+      "submit_to_commit_s": 0.09643,
+      "xid": 776
+    }
+  ],
+  "mutation_events_per_s": 59.904,
+  "queries": {
+    "M1": {
+      "S0": {
+        "scan": {
+          "first_observed_s": 0.243402,
+          "query_ids": [
+            "article4-timed-M1-S0-scan-0",
+            "article4-timed-M1-S0-scan-1",
+            "article4-timed-M1-S0-scan-2",
+            "article4-timed-M1-S0-scan-3",
+            "article4-timed-M1-S0-scan-4",
+            "article4-timed-M1-S0-scan-5"
+          ],
+          "warm_median_s": 0.235366,
+          "warm_samples_s": [
+            0.253906,
+            0.239155,
+            0.214804,
+            0.235366,
+            0.22767
+          ]
+        }
+      },
+      "S1": {
+        "A1": {
+          "first_observed_s": 0.019011,
+          "query_ids": [
+            "article4-timed-M1-S1-A1-0",
+            "article4-timed-M1-S1-A1-1",
+            "article4-timed-M1-S1-A1-2",
+            "article4-timed-M1-S1-A1-3",
+            "article4-timed-M1-S1-A1-4",
+            "article4-timed-M1-S1-A1-5"
+          ],
+          "warm_median_s": 0.013314,
+          "warm_samples_s": [
+            0.013235,
+            0.014585,
+            0.013314,
+            0.01507,
+            0.013124
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.0717,
+          "query_ids": [
+            "article4-timed-M1-S1-A2-0",
+            "article4-timed-M1-S1-A2-1",
+            "article4-timed-M1-S1-A2-2",
+            "article4-timed-M1-S1-A2-3",
+            "article4-timed-M1-S1-A2-4",
+            "article4-timed-M1-S1-A2-5"
+          ],
+          "warm_median_s": 0.01546,
+          "warm_samples_s": [
+            0.018945,
+            0.01546,
+            0.011467,
+            0.014756,
+            0.015527
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.022239,
+          "query_ids": [
+            "article4-timed-M1-S1-A3-0",
+            "article4-timed-M1-S1-A3-1",
+            "article4-timed-M1-S1-A3-2",
+            "article4-timed-M1-S1-A3-3",
+            "article4-timed-M1-S1-A3-4",
+            "article4-timed-M1-S1-A3-5"
+          ],
+          "warm_median_s": 0.018023,
+          "warm_samples_s": [
+            0.017762,
+            0.022432,
+            0.0145,
+            0.019359,
+            0.018023
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.018633,
+          "query_ids": [
+            "article4-timed-M1-S1-A4-0",
+            "article4-timed-M1-S1-A4-1",
+            "article4-timed-M1-S1-A4-2",
+            "article4-timed-M1-S1-A4-3",
+            "article4-timed-M1-S1-A4-4",
+            "article4-timed-M1-S1-A4-5"
+          ],
+          "warm_median_s": 0.017279,
+          "warm_samples_s": [
+            0.016864,
+            0.019105,
+            0.013038,
+            0.017279,
+            0.018841
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.044223,
+          "query_ids": [
+            "article4-timed-M1-S1-scan-0",
+            "article4-timed-M1-S1-scan-1",
+            "article4-timed-M1-S1-scan-2",
+            "article4-timed-M1-S1-scan-3",
+            "article4-timed-M1-S1-scan-4",
+            "article4-timed-M1-S1-scan-5"
+          ],
+          "warm_median_s": 0.041159,
+          "warm_samples_s": [
+            0.040337,
+            0.056011,
+            0.037066,
+            0.05487,
+            0.041159
+          ]
+        }
+      },
+      "S2": {
+        "A1": {
+          "first_observed_s": 0.020218,
+          "query_ids": [
+            "article4-timed-M1-S2-A1-0",
+            "article4-timed-M1-S2-A1-1",
+            "article4-timed-M1-S2-A1-2",
+            "article4-timed-M1-S2-A1-3",
+            "article4-timed-M1-S2-A1-4",
+            "article4-timed-M1-S2-A1-5"
+          ],
+          "warm_median_s": 0.016362,
+          "warm_samples_s": [
+            0.017741,
+            0.014005,
+            0.015088,
+            0.016362,
+            0.018232
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.016391,
+          "query_ids": [
+            "article4-timed-M1-S2-A2-0",
+            "article4-timed-M1-S2-A2-1",
+            "article4-timed-M1-S2-A2-2",
+            "article4-timed-M1-S2-A2-3",
+            "article4-timed-M1-S2-A2-4",
+            "article4-timed-M1-S2-A2-5"
+          ],
+          "warm_median_s": 0.018676,
+          "warm_samples_s": [
+            0.014191,
+            0.018676,
+            0.013301,
+            0.021035,
+            0.018695
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.021904,
+          "query_ids": [
+            "article4-timed-M1-S2-A3-0",
+            "article4-timed-M1-S2-A3-1",
+            "article4-timed-M1-S2-A3-2",
+            "article4-timed-M1-S2-A3-3",
+            "article4-timed-M1-S2-A3-4",
+            "article4-timed-M1-S2-A3-5"
+          ],
+          "warm_median_s": 0.01691,
+          "warm_samples_s": [
+            0.019564,
+            0.020552,
+            0.014734,
+            0.015471,
+            0.01691
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.069475,
+          "query_ids": [
+            "article4-timed-M1-S2-A4-0",
+            "article4-timed-M1-S2-A4-1",
+            "article4-timed-M1-S2-A4-2",
+            "article4-timed-M1-S2-A4-3",
+            "article4-timed-M1-S2-A4-4",
+            "article4-timed-M1-S2-A4-5"
+          ],
+          "warm_median_s": 0.020536,
+          "warm_samples_s": [
+            0.030174,
+            0.01666,
+            0.01637,
+            0.020536,
+            0.022785
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.043972,
+          "query_ids": [
+            "article4-timed-M1-S2-scan-0",
+            "article4-timed-M1-S2-scan-1",
+            "article4-timed-M1-S2-scan-2",
+            "article4-timed-M1-S2-scan-3",
+            "article4-timed-M1-S2-scan-4",
+            "article4-timed-M1-S2-scan-5"
+          ],
+          "warm_median_s": 0.035516,
+          "warm_samples_s": [
+            0.034182,
+            0.062216,
+            0.035516,
+            0.037239,
+            0.03097
+          ]
+        }
+      },
+      "S2n": {
+        "A1": {
+          "first_observed_s": 0.022733,
+          "query_ids": [
+            "article4-timed-M1-S2n-A1-0",
+            "article4-timed-M1-S2n-A1-1",
+            "article4-timed-M1-S2n-A1-2",
+            "article4-timed-M1-S2n-A1-3",
+            "article4-timed-M1-S2n-A1-4",
+            "article4-timed-M1-S2n-A1-5"
+          ],
+          "warm_median_s": 0.015566,
+          "warm_samples_s": [
+            0.016185,
+            0.015566,
+            0.016337,
+            0.014608,
+            0.014045
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.019752,
+          "query_ids": [
+            "article4-timed-M1-S2n-A2-0",
+            "article4-timed-M1-S2n-A2-1",
+            "article4-timed-M1-S2n-A2-2",
+            "article4-timed-M1-S2n-A2-3",
+            "article4-timed-M1-S2n-A2-4",
+            "article4-timed-M1-S2n-A2-5"
+          ],
+          "warm_median_s": 0.020319,
+          "warm_samples_s": [
+            0.013529,
+            0.020319,
+            0.022713,
+            0.022441,
+            0.014985
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.018364,
+          "query_ids": [
+            "article4-timed-M1-S2n-A3-0",
+            "article4-timed-M1-S2n-A3-1",
+            "article4-timed-M1-S2n-A3-2",
+            "article4-timed-M1-S2n-A3-3",
+            "article4-timed-M1-S2n-A3-4",
+            "article4-timed-M1-S2n-A3-5"
+          ],
+          "warm_median_s": 0.01505,
+          "warm_samples_s": [
+            0.013787,
+            0.01505,
+            0.014505,
+            0.019056,
+            0.019732
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.027465,
+          "query_ids": [
+            "article4-timed-M1-S2n-A4-0",
+            "article4-timed-M1-S2n-A4-1",
+            "article4-timed-M1-S2n-A4-2",
+            "article4-timed-M1-S2n-A4-3",
+            "article4-timed-M1-S2n-A4-4",
+            "article4-timed-M1-S2n-A4-5"
+          ],
+          "warm_median_s": 0.017977,
+          "warm_samples_s": [
+            0.016163,
+            0.022619,
+            0.016989,
+            0.017977,
+            0.019341
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.043252,
+          "query_ids": [
+            "article4-timed-M1-S2n-scan-0",
+            "article4-timed-M1-S2n-scan-1",
+            "article4-timed-M1-S2n-scan-2",
+            "article4-timed-M1-S2n-scan-3",
+            "article4-timed-M1-S2n-scan-4",
+            "article4-timed-M1-S2n-scan-5"
+          ],
+          "warm_median_s": 0.037761,
+          "warm_samples_s": [
+            0.037761,
+            0.039521,
+            0.035708,
+            0.052553,
+            0.029501
+          ]
+        }
+      },
+      "S3": {
+        "A1": {
+          "first_observed_s": 0.27695,
+          "query_ids": [
+            "article4-timed-M1-S3-A1-0",
+            "article4-timed-M1-S3-A1-1",
+            "article4-timed-M1-S3-A1-2",
+            "article4-timed-M1-S3-A1-3",
+            "article4-timed-M1-S3-A1-4",
+            "article4-timed-M1-S3-A1-5"
+          ],
+          "warm_median_s": 0.267811,
+          "warm_samples_s": [
+            0.274222,
+            0.29713,
+            0.249597,
+            0.267811,
+            0.257643
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.265803,
+          "query_ids": [
+            "article4-timed-M1-S3-A2-0",
+            "article4-timed-M1-S3-A2-1",
+            "article4-timed-M1-S3-A2-2",
+            "article4-timed-M1-S3-A2-3",
+            "article4-timed-M1-S3-A2-4",
+            "article4-timed-M1-S3-A2-5"
+          ],
+          "warm_median_s": 0.29396,
+          "warm_samples_s": [
+            0.249817,
+            0.29396,
+            0.267023,
+            0.342079,
+            0.321015
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.291675,
+          "query_ids": [
+            "article4-timed-M1-S3-A3-0",
+            "article4-timed-M1-S3-A3-1",
+            "article4-timed-M1-S3-A3-2",
+            "article4-timed-M1-S3-A3-3",
+            "article4-timed-M1-S3-A3-4",
+            "article4-timed-M1-S3-A3-5"
+          ],
+          "warm_median_s": 0.307765,
+          "warm_samples_s": [
+            0.389138,
+            0.309875,
+            0.254938,
+            0.307765,
+            0.293878
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.450029,
+          "query_ids": [
+            "article4-timed-M1-S3-A4-0",
+            "article4-timed-M1-S3-A4-1",
+            "article4-timed-M1-S3-A4-2",
+            "article4-timed-M1-S3-A4-3",
+            "article4-timed-M1-S3-A4-4",
+            "article4-timed-M1-S3-A4-5"
+          ],
+          "warm_median_s": 0.307862,
+          "warm_samples_s": [
+            0.330449,
+            0.307862,
+            0.262678,
+            0.313734,
+            0.2735
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.382946,
+          "query_ids": [
+            "article4-timed-M1-S3-scan-0",
+            "article4-timed-M1-S3-scan-1",
+            "article4-timed-M1-S3-scan-2",
+            "article4-timed-M1-S3-scan-3",
+            "article4-timed-M1-S3-scan-4",
+            "article4-timed-M1-S3-scan-5"
+          ],
+          "warm_median_s": 0.349453,
+          "warm_samples_s": [
+            0.349453,
+            0.32373,
+            0.387209,
+            0.329044,
+            0.356614
+          ]
+        }
+      }
+    },
+    "M2": {
+      "S0": {},
+      "S1": {
+        "scan": {
+          "first_observed_s": 0.044091,
+          "query_ids": [
+            "article4-timed-M2-S1-scan-0"
+          ],
+          "warm_median_s": null,
+          "warm_samples_s": []
+        }
+      },
+      "S2": {},
+      "S2n": {
+        "scan": {
+          "first_observed_s": 0.038156,
+          "query_ids": [
+            "article4-timed-M2-S2n-scan-0"
+          ],
+          "warm_median_s": null,
+          "warm_samples_s": []
+        }
+      },
+      "S3": {
+        "scan": {
+          "first_observed_s": 0.341126,
+          "query_ids": [
+            "article4-timed-M2-S3-scan-0"
+          ],
+          "warm_median_s": null,
+          "warm_samples_s": []
+        }
+      }
+    },
+    "M3": {
+      "S0": {
+        "scan": {
+          "first_observed_s": 0.197238,
+          "query_ids": [
+            "article4-timed-M3-S0-scan-0",
+            "article4-timed-M3-S0-scan-1",
+            "article4-timed-M3-S0-scan-2",
+            "article4-timed-M3-S0-scan-3",
+            "article4-timed-M3-S0-scan-4",
+            "article4-timed-M3-S0-scan-5"
+          ],
+          "warm_median_s": 0.210635,
+          "warm_samples_s": [
+            0.287198,
+            0.192934,
+            0.252724,
+            0.210635,
+            0.184938
+          ]
+        }
+      },
+      "S1": {
+        "A1": {
+          "first_observed_s": 0.019795,
+          "query_ids": [
+            "article4-timed-M3-S1-A1-0",
+            "article4-timed-M3-S1-A1-1",
+            "article4-timed-M3-S1-A1-2",
+            "article4-timed-M3-S1-A1-3",
+            "article4-timed-M3-S1-A1-4",
+            "article4-timed-M3-S1-A1-5"
+          ],
+          "warm_median_s": 0.012751,
+          "warm_samples_s": [
+            0.013745,
+            0.011353,
+            0.012751,
+            0.011126,
+            0.014902
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.01489,
+          "query_ids": [
+            "article4-timed-M3-S1-A2-0",
+            "article4-timed-M3-S1-A2-1",
+            "article4-timed-M3-S1-A2-2",
+            "article4-timed-M3-S1-A2-3",
+            "article4-timed-M3-S1-A2-4",
+            "article4-timed-M3-S1-A2-5"
+          ],
+          "warm_median_s": 0.014033,
+          "warm_samples_s": [
+            0.011995,
+            0.014033,
+            0.01414,
+            0.01043,
+            0.015105
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.01542,
+          "query_ids": [
+            "article4-timed-M3-S1-A3-0",
+            "article4-timed-M3-S1-A3-1",
+            "article4-timed-M3-S1-A3-2",
+            "article4-timed-M3-S1-A3-3",
+            "article4-timed-M3-S1-A3-4",
+            "article4-timed-M3-S1-A3-5"
+          ],
+          "warm_median_s": 0.016764,
+          "warm_samples_s": [
+            0.01694,
+            0.016764,
+            0.013269,
+            0.012374,
+            0.017875
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.01697,
+          "query_ids": [
+            "article4-timed-M3-S1-A4-0",
+            "article4-timed-M3-S1-A4-1",
+            "article4-timed-M3-S1-A4-2",
+            "article4-timed-M3-S1-A4-3",
+            "article4-timed-M3-S1-A4-4",
+            "article4-timed-M3-S1-A4-5"
+          ],
+          "warm_median_s": 0.015279,
+          "warm_samples_s": [
+            0.015703,
+            0.015279,
+            0.013588,
+            0.013845,
+            0.021435
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.037294,
+          "query_ids": [
+            "article4-timed-M3-S1-scan-0",
+            "article4-timed-M3-S1-scan-1",
+            "article4-timed-M3-S1-scan-2",
+            "article4-timed-M3-S1-scan-3",
+            "article4-timed-M3-S1-scan-4",
+            "article4-timed-M3-S1-scan-5"
+          ],
+          "warm_median_s": 0.031907,
+          "warm_samples_s": [
+            0.031492,
+            0.041358,
+            0.031907,
+            0.035622,
+            0.02959
+          ]
+        }
+      },
+      "S2": {
+        "A1": {
+          "first_observed_s": 0.012861,
+          "query_ids": [
+            "article4-timed-M3-S2-A1-0",
+            "article4-timed-M3-S2-A1-1",
+            "article4-timed-M3-S2-A1-2",
+            "article4-timed-M3-S2-A1-3",
+            "article4-timed-M3-S2-A1-4",
+            "article4-timed-M3-S2-A1-5"
+          ],
+          "warm_median_s": 0.012119,
+          "warm_samples_s": [
+            0.011315,
+            0.012119,
+            0.012836,
+            0.010689,
+            0.013101
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.013825,
+          "query_ids": [
+            "article4-timed-M3-S2-A2-0",
+            "article4-timed-M3-S2-A2-1",
+            "article4-timed-M3-S2-A2-2",
+            "article4-timed-M3-S2-A2-3",
+            "article4-timed-M3-S2-A2-4",
+            "article4-timed-M3-S2-A2-5"
+          ],
+          "warm_median_s": 0.011241,
+          "warm_samples_s": [
+            0.014047,
+            0.010859,
+            0.011241,
+            0.010712,
+            0.013352
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.014677,
+          "query_ids": [
+            "article4-timed-M3-S2-A3-0",
+            "article4-timed-M3-S2-A3-1",
+            "article4-timed-M3-S2-A3-2",
+            "article4-timed-M3-S2-A3-3",
+            "article4-timed-M3-S2-A3-4",
+            "article4-timed-M3-S2-A3-5"
+          ],
+          "warm_median_s": 0.01786,
+          "warm_samples_s": [
+            0.019672,
+            0.01884,
+            0.01428,
+            0.01786,
+            0.01528
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.017048,
+          "query_ids": [
+            "article4-timed-M3-S2-A4-0",
+            "article4-timed-M3-S2-A4-1",
+            "article4-timed-M3-S2-A4-2",
+            "article4-timed-M3-S2-A4-3",
+            "article4-timed-M3-S2-A4-4",
+            "article4-timed-M3-S2-A4-5"
+          ],
+          "warm_median_s": 0.016038,
+          "warm_samples_s": [
+            0.017316,
+            0.017643,
+            0.015867,
+            0.016038,
+            0.013266
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.031719,
+          "query_ids": [
+            "article4-timed-M3-S2-scan-0",
+            "article4-timed-M3-S2-scan-1",
+            "article4-timed-M3-S2-scan-2",
+            "article4-timed-M3-S2-scan-3",
+            "article4-timed-M3-S2-scan-4",
+            "article4-timed-M3-S2-scan-5"
+          ],
+          "warm_median_s": 0.037105,
+          "warm_samples_s": [
+            0.039378,
+            0.03817,
+            0.037105,
+            0.031124,
+            0.036585
+          ]
+        }
+      },
+      "S2n": {
+        "A1": {
+          "first_observed_s": 0.01349,
+          "query_ids": [
+            "article4-timed-M3-S2n-A1-0",
+            "article4-timed-M3-S2n-A1-1",
+            "article4-timed-M3-S2n-A1-2",
+            "article4-timed-M3-S2n-A1-3",
+            "article4-timed-M3-S2n-A1-4",
+            "article4-timed-M3-S2n-A1-5"
+          ],
+          "warm_median_s": 0.011607,
+          "warm_samples_s": [
+            0.013237,
+            0.014173,
+            0.009838,
+            0.010314,
+            0.011607
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.014168,
+          "query_ids": [
+            "article4-timed-M3-S2n-A2-0",
+            "article4-timed-M3-S2n-A2-1",
+            "article4-timed-M3-S2n-A2-2",
+            "article4-timed-M3-S2n-A2-3",
+            "article4-timed-M3-S2n-A2-4",
+            "article4-timed-M3-S2n-A2-5"
+          ],
+          "warm_median_s": 0.013251,
+          "warm_samples_s": [
+            0.023077,
+            0.01174,
+            0.013251,
+            0.013152,
+            0.014357
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.015288,
+          "query_ids": [
+            "article4-timed-M3-S2n-A3-0",
+            "article4-timed-M3-S2n-A3-1",
+            "article4-timed-M3-S2n-A3-2",
+            "article4-timed-M3-S2n-A3-3",
+            "article4-timed-M3-S2n-A3-4",
+            "article4-timed-M3-S2n-A3-5"
+          ],
+          "warm_median_s": 0.017602,
+          "warm_samples_s": [
+            0.023493,
+            0.019846,
+            0.015634,
+            0.01221,
+            0.017602
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.018444,
+          "query_ids": [
+            "article4-timed-M3-S2n-A4-0",
+            "article4-timed-M3-S2n-A4-1",
+            "article4-timed-M3-S2n-A4-2",
+            "article4-timed-M3-S2n-A4-3",
+            "article4-timed-M3-S2n-A4-4",
+            "article4-timed-M3-S2n-A4-5"
+          ],
+          "warm_median_s": 0.01663,
+          "warm_samples_s": [
+            0.023207,
+            0.01663,
+            0.018113,
+            0.014674,
+            0.013548
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.027175,
+          "query_ids": [
+            "article4-timed-M3-S2n-scan-0",
+            "article4-timed-M3-S2n-scan-1",
+            "article4-timed-M3-S2n-scan-2",
+            "article4-timed-M3-S2n-scan-3",
+            "article4-timed-M3-S2n-scan-4",
+            "article4-timed-M3-S2n-scan-5"
+          ],
+          "warm_median_s": 0.035709,
+          "warm_samples_s": [
+            0.037733,
+            0.033645,
+            0.044626,
+            0.03183,
+            0.035709
+          ]
+        }
+      },
+      "S3": {
+        "A1": {
+          "first_observed_s": 0.30879,
+          "query_ids": [
+            "article4-timed-M3-S3-A1-0",
+            "article4-timed-M3-S3-A1-1",
+            "article4-timed-M3-S3-A1-2",
+            "article4-timed-M3-S3-A1-3",
+            "article4-timed-M3-S3-A1-4",
+            "article4-timed-M3-S3-A1-5"
+          ],
+          "warm_median_s": 0.234419,
+          "warm_samples_s": [
+            0.217261,
+            0.21446,
+            0.256629,
+            0.236528,
+            0.234419
+          ]
+        },
+        "A2": {
+          "first_observed_s": 0.242248,
+          "query_ids": [
+            "article4-timed-M3-S3-A2-0",
+            "article4-timed-M3-S3-A2-1",
+            "article4-timed-M3-S3-A2-2",
+            "article4-timed-M3-S3-A2-3",
+            "article4-timed-M3-S3-A2-4",
+            "article4-timed-M3-S3-A2-5"
+          ],
+          "warm_median_s": 0.298741,
+          "warm_samples_s": [
+            0.343711,
+            0.298741,
+            0.302562,
+            0.244993,
+            0.246953
+          ]
+        },
+        "A3": {
+          "first_observed_s": 0.353839,
+          "query_ids": [
+            "article4-timed-M3-S3-A3-0",
+            "article4-timed-M3-S3-A3-1",
+            "article4-timed-M3-S3-A3-2",
+            "article4-timed-M3-S3-A3-3",
+            "article4-timed-M3-S3-A3-4",
+            "article4-timed-M3-S3-A3-5"
+          ],
+          "warm_median_s": 0.250086,
+          "warm_samples_s": [
+            0.28986,
+            0.250086,
+            0.302964,
+            0.211483,
+            0.227904
+          ]
+        },
+        "A4": {
+          "first_observed_s": 0.234048,
+          "query_ids": [
+            "article4-timed-M3-S3-A4-0",
+            "article4-timed-M3-S3-A4-1",
+            "article4-timed-M3-S3-A4-2",
+            "article4-timed-M3-S3-A4-3",
+            "article4-timed-M3-S3-A4-4",
+            "article4-timed-M3-S3-A4-5"
+          ],
+          "warm_median_s": 0.234823,
+          "warm_samples_s": [
+            0.318649,
+            0.234823,
+            0.233482,
+            0.24253,
+            0.224899
+          ]
+        },
+        "scan": {
+          "first_observed_s": 0.279167,
+          "query_ids": [
+            "article4-timed-M3-S3-scan-0",
+            "article4-timed-M3-S3-scan-1",
+            "article4-timed-M3-S3-scan-2",
+            "article4-timed-M3-S3-scan-3",
+            "article4-timed-M3-S3-scan-4",
+            "article4-timed-M3-S3-scan-5"
+          ],
+          "warm_median_s": 0.289449,
+          "warm_samples_s": [
+            0.289449,
+            0.305682,
+            0.256629,
+            0.291849,
+            0.287825
+          ]
+        }
+      }
+    }
+  },
+  "s3_full_scan_s": 0.355889,
+  "seed_s": 0.498477,
+  "source_commit_wait_s": 0.740771
+}
