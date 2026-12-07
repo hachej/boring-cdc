@@ -2,13 +2,17 @@
 
 import collections
 import concurrent.futures
+import hashlib
 import json
 import random
+import re
 import shutil
 import statistics
+import sys
 import tempfile
 import threading
 import time
+import urllib.error
 
 from article4_fixture import HISTORY, REPO, check, seconds
 from article4_queries import (
@@ -27,6 +31,7 @@ QUERY_SETTINGS = {
     "max_bytes_before_external_sort": 256 * 1024**2,
     "max_bytes_before_external_group_by": 256 * 1024**2,
     "log_queries": 1,
+    "log_queries_min_query_duration_ms": 0,
 }
 SAMPLE_MERGES = f"""
 SELECT concat(database,'.',table) AS target, result_part_name,
@@ -34,10 +39,13 @@ SELECT concat(database,'.',table) AS target, result_part_name,
 FROM system.merges WHERE {TABLE_FILTER}
 """
 QUERY_LOG = """
-SELECT log_comment, memory_usage, read_rows, read_bytes, result_rows, query_duration_ms,
+SELECT log_comment, toString(type) AS event_type, exception_code, substring(exception, 1, 2000) AS exception_detail,
+       memory_usage, read_rows, read_bytes, result_rows, query_duration_ms,
        toUnixTimestamp64Micro(query_start_time_microseconds) AS started_us,
        toUnixTimestamp64Micro(event_time_microseconds) AS finished_us
-FROM system.query_log WHERE type='QueryFinish' AND startsWith(log_comment,'article4-timed-')
+FROM system.query_log
+WHERE type IN ('QueryFinish','ExceptionBeforeStart','ExceptionWhileProcessing')
+  AND startsWith(log_comment,'article4-')
   AND initial_user='fixture_admin'
 """
 ANALYST_SQL = {
@@ -50,11 +58,18 @@ ANALYST_SQL = {
 
 def install_view(fixture, scope, packet, provider):
     if provider == "generated":
+        binary = fixture.binary.parent / "examples/article4_views"
+        template = "<release-target>/examples/article4_views <run>/boring-cdc.toml <run>/state/boring.db"
         ddl = fixture.command(
-            ["cargo", "run", "--locked", "--release", "--example", "article4_views", "--",
-             str(fixture.run_dir / "boring-cdc.toml"), str(fixture.journal)],
+            [str(binary), str(fixture.run_dir / "boring-cdc.toml"), str(fixture.journal)],
             timeout=fixture.deadlines["build_s"],
         )
+        packet.obs["s3_view"] = {
+            "generator_command_template": template,
+            "generator_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+            "ddl_sha256": hashlib.sha256(ddl.encode()).hexdigest(),
+        }
+        packet.manifest["command_templates"].append(template)
     else:
         canonical = CANONICAL_SQL.strip().removesuffix(";").replace(
             "{capture_epoch:UInt64}", str(scope["capture_epoch"])
@@ -69,6 +84,28 @@ def install_view(fixture, scope, packet, provider):
     packet.sql[f"S3 view DDL ({provider})"] = ddl
     fixture.ch_admin_ddl(ddl)
     packet.obs["settings"]["s3_sql_provider"] = provider
+
+
+def verify_view(fixture, packet, scope, oracle, deleted, canonical_state, provider):
+    install_view(fixture, scope, packet, provider)
+    packet.obs["settings"]["query_settings"] = QUERY_SETTINGS
+    packet.obs["settings"]["timed_account"] = "fixture_admin"
+    source = control_source("S3")
+    packet.sql["Generated view gate state"] = source
+    result, _, _, _ = scan_state(fixture.iter_rows(source, params=QUERY_SETTINGS), oracle, deleted)
+    packet.obs["view_correctness"] = result
+    good = matches(result) and result["state_sha256"] == canonical_state["state_sha256"]
+    packet.obs["gates"]["generated_view_equals_canonical_and_postgres"] = good
+    check(good, "generated view differs from canonical state or PostgreSQL")
+    expected = oracle_analyst(oracle, set())
+    observed = {}
+    for name, template in ANALYST_SQL.items():
+        sql = template.format(source=source)
+        packet.sql[f"Generated view gate {name}"] = sql
+        observed[name] = fixture.rows(sql, params=QUERY_SETTINGS)
+    packet.obs["view_analyst_results"] = observed
+    packet.obs["gates"]["generated_analyst_results_equal_postgres"] = observed == expected
+    check(observed == expected, "generated view analyst query differs from PostgreSQL")
 
 
 def control_source(style):
@@ -109,17 +146,59 @@ def query_tasks(packet):
     return {(style, name): sql for style in STYLES for name, sql in tasks[style].items()}
 
 
-def attempt(fixture, packet, scope, task, sql, query_id, moment, oracle, deleted, predicted, visible, expected):
+class StreamQueryError(RuntimeError):
+    pass
+
+
+def response_rows(body):
+    for line in body:
+        try:
+            yield json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise StreamQueryError(line[:1024].decode(errors="replace").strip()) from error
+
+
+def query_failure(fixture, error):
+    detail = fixture.redact(str(error))
+    resource = client_timeout(error) or bool(re.search(
+        r"MEMORY_LIMIT_EXCEEDED|TIMEOUT_EXCEEDED|Code: (?:159|241)\b", detail
+    ))
+    return {"type": type(error).__name__, "detail": detail, "resource_limit": resource}
+
+
+def client_timeout(error):
+    return isinstance(error, TimeoutError) or (
+        isinstance(error, urllib.error.URLError) and isinstance(error.reason, TimeoutError)
+    )
+
+
+def collect_profiles(fixture, packet, records):
+    packet.sql["Timed query profiles"] = QUERY_LOG
+    fixture.ch("SYSTEM FLUSH LOGS")
+    profiles = {row["log_comment"]: row for row in fixture.rows(QUERY_LOG)}
+    for query_id, record in records.items():
+        profile = profiles.get(query_id)
+        if profile is not None:
+            profile["exception_detail"] = fixture.redact(profile["exception_detail"])
+            if "failure" in record and profile["exception_code"] in {159, 241}:
+                record["failure"]["resource_limit"] = True
+        record["query_log"] = profile
+        if record["verified"]:
+            check(profile is not None and profile["event_type"] == "QueryFinish",
+                  f"missing successful query profile for {query_id}")
+            check(profile["result_rows"] == record["row_count"], "query log row count differs from consumed result")
+
+
+def attempt(fixture, scope, task, sql, record, moment, oracle, deleted, predicted, visible, expected):
     style, name = task
     params = {**QUERY_SETTINGS, **(scope_parameters(scope) if style == "S0" else {})}
-    record = {"query_id": query_id}
     with tempfile.TemporaryFile(dir=fixture.work) as body:
         started = time.monotonic()
-        with fixture.ch_response(sql, params=params, query_id=query_id, stream=True) as response:
+        with fixture.ch_response(sql, params=params, query_id=record["query_id"], stream=True) as response:
             shutil.copyfileobj(response, body, length=256 * 1024)
         record["elapsed_s"] = seconds(time.monotonic() - started)
         body.seek(0)
-        rows = map(json.loads, body)
+        rows = response_rows(body)
         if name == "scan":
             if style == "S0":
                 rows = s3_rows(rows)
@@ -145,8 +224,6 @@ def attempt(fixture, packet, scope, task, sql, query_id, moment, oracle, deleted
                 result = sorted(result, key=lambda row: (row["status"], row["amount_cents"], row["items_md5"] or ""))
             check(result == expected, f"{moment} {style} {name} differs from its reference")
     record["verified"] = True
-    packet.obs["timed_query_results"][query_id] = record
-    return record
 
 
 def classify(packet, moment, calls):
@@ -159,18 +236,23 @@ def classify(packet, moment, calls):
             if tested_style != style or not samples:
                 continue
             first, *warm = samples
-            values = [sample["elapsed_s"] for sample in warm]
+            values = [sample["elapsed_s"] for sample in warm if sample["verified"]]
             timings[style][name] = {
-                "first_observed_s": first["elapsed_s"], "warm_samples_s": values,
+                "first_observed_s": first["elapsed_s"] if first["verified"] else None, "warm_samples_s": values,
                 "warm_median_s": statistics.median(values) if len(values) == WARM_RUNS else None,
                 "query_ids": [sample["query_id"] for sample in samples],
             }
+            successful = next((sample for sample in samples if sample["verified"]), None)
+            if successful is None:
+                if name == "scan":
+                    style_out["state"] = "resource limit"
+                continue
             if name == "scan":
                 style_out["state"] = "latency only" if style == "S0" else "observed"
                 if style != "S0":
-                    style_out["correctness"] = first["correctness"]
+                    style_out["correctness"] = successful["correctness"]
             else:
-                style_out.setdefault("analyst_results", {})[name] = first["analyst_result"]
+                style_out.setdefault("analyst_results", {})[name] = successful["analyst_result"]
 
 
 def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
@@ -186,9 +268,20 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
     def run(moment, task, repeat, reference=None):
         style, name = task
         query_id = f"article4-timed-{moment}-{style}-{name}-{repeat}"
-        sample = attempt(fixture, packet, scope, task, tasks[task], query_id, moment, oracle,
-                         deleted, predicted, visible, reference)
-        outputs[moment][task].append(sample)
+        record = {"query_id": query_id, "verified": False}
+        records[query_id] = record
+        outputs[moment][task].append(record)
+        started = time.monotonic()
+        try:
+            attempt(fixture, scope, task, tasks[task], record, moment, oracle, deleted, predicted, visible, reference)
+        except Exception as error:
+            record.setdefault("elapsed_s", seconds(time.monotonic() - started))
+            failure = record["failure"] = query_failure(fixture, error)
+            if not failure["resource_limit"]:
+                raise
+            print(f"{query_id} reached a resource limit. Continuing with the next query.", flush=True)
+            if client_timeout(error):
+                fixture.ch(f"KILL QUERY WHERE query_id='{query_id}' SYNC")
 
     def stable(moment):
         state, _, reference, _ = scan_state(
@@ -202,6 +295,7 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
             for task in order:
                 style, name = task
                 run(moment, task, repeat, references.get(style, {}).get(name))
+            print(f"{moment} completed timing round {repeat + 1} of {WARM_RUNS + 1}.", flush=True)
 
     def during_merge(table, pool):
         stop = threading.Event()
@@ -244,42 +338,48 @@ def measure(fixture, packet, scope, tasks, oracle, deleted, predicted, visible):
                 stop.set()
                 watcher.result()
 
-    print("Timing merges-stopped queries.", flush=True)
-    stable("M1")
-    print("Checking sequential query overlap during merges.", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        for table in sorted(set(STYLES.values())):
-            during_merge(table, pool)
-    storage(fixture, packet, "M3", len(oracle))
-    print("Timing queries after compaction.", flush=True)
-    stable("M3")
-    packet.obs["merge_samples"] = observations
-    packet.sql.update({"Active merge sampling": SAMPLE_MERGES, "Timed query profiles": QUERY_LOG})
-    fixture.ch("SYSTEM FLUSH LOGS")
-    profiles = {row["log_comment"]: row for row in fixture.rows(QUERY_LOG)}
-    check(records.keys() == profiles.keys(), "missing or unexpected log_comment in timed query profiles")
-    for query_id, record in records.items():
-        profile = profiles[query_id]
-        check(profile["result_rows"] == record["row_count"], "query log row count differs from consumed result")
-        record["query_log"] = profile
-
-    for (style, name), samples in outputs["M2"].items():
-        qualified = []
-        for sample in samples:
-            interval = sample["query_log"]
-            witness = next((row for row in observations if row["target"] == STYLES[style]
-                            and interval["started_us"] <= row["observed_us"] <= interval["finished_us"]), None)
-            sample["merge_overlap"] = witness
-            if witness is not None:
-                qualified.append(sample)
-        outputs["M2"][(style, name)] = qualified
-    for moment, calls in outputs.items():
-        classify(packet, moment, calls)
-    packet.obs["peak_clickhouse_memory_bytes"] = {
-        style: max(record["query_log"]["memory_usage"] for name, record in records.items()
-                   if name.split("-")[3] == style)
-        for style in STYLES
-    }
+    try:
+        print("Timing merges-stopped queries.", flush=True)
+        stable("M1")
+        print("Checking sequential query overlap during merges.", flush=True)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            for table in sorted(set(STYLES.values())):
+                during_merge(table, pool)
+        storage(fixture, packet, "M3", len(oracle))
+        print("Timing queries after compaction.", flush=True)
+        stable("M3")
+    finally:
+        already_failed = sys.exc_info()[0] is not None
+        packet.obs["merge_samples"] = observations
+        packet.sql["Active merge sampling"] = SAMPLE_MERGES
+        packet.obs["query_failures"] = [query_id for query_id, record in records.items() if "failure" in record]
+        try:
+            collect_profiles(fixture, packet, records)
+        except Exception as error:
+            packet.obs["query_profile_failure"] = query_failure(fixture, error)
+            if not already_failed:
+                raise
+        for (style, name), samples in outputs["M2"].items():
+            qualified = []
+            for sample in samples:
+                interval = sample.get("query_log")
+                witness = next((row for row in observations if interval and row["target"] == STYLES[style]
+                                and interval["started_us"] <= row["observed_us"] <= interval["finished_us"]), None)
+                sample["merge_overlap"] = witness
+                if witness is not None:
+                    qualified.append(sample)
+            outputs["M2"][(style, name)] = qualified
+        for moment, calls in outputs.items():
+            classify(packet, moment, calls)
+        for field, summary in (("memory_usage", "peak_clickhouse_memory_bytes"),
+                               ("read_rows", "peak_clickhouse_read_rows")):
+            peaks = {}
+            for query_id, record in records.items():
+                profile = record.get("query_log")
+                if profile is not None:
+                    style = query_id.split("-")[3]
+                    peaks[style] = max(peaks.get(style, 0), profile[field])
+            packet.obs[summary] = peaks
 
 
 def benchmark(fixture, packet, scope, oracle, deleted, predicted, visible, provider):
