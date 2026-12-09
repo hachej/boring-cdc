@@ -1,0 +1,17 @@
+{
+  "exit_code": 1,
+  "failure": {
+    "detail": "The wrapper tried to parse an empty case status file and exited during packet assembly. The disposable case artifacts were cleaned up. This packet preserves the wrapper failure only.",
+    "type": "JSONDecodeError"
+  },
+  "gates": {},
+  "mode": "schema",
+  "result": "fail",
+  "stage": "schema_status_collection",
+  "storage": {},
+  "timings": {},
+  "workload": {
+    "seed_batch_rows": 500,
+    "seed_rows_per_case": 10000
+  }
+}

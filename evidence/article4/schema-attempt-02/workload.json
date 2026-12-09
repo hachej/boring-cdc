@@ -1,0 +1,4 @@
+{
+  "seed_batch_rows": 500,
+  "seed_rows_per_case": 10000
+}

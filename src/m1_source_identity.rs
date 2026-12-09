@@ -113,7 +113,7 @@ impl SourceIdentity {
     /// M0's UTF-8 catalog identity for a PostgreSQL database OID.
     #[must_use]
     pub fn event_database_identity(&self) -> String {
-        format!("database-oid:{}", self.database_identity)
+        event_database_identity(self.database_identity)
     }
 
     pub fn validate(&self) -> Result<(), IdentityValidationError> {
@@ -155,6 +155,10 @@ impl SourceIdentity {
             .expect("fixed SHA-256 prefix");
         i64::from_be_bytes(bytes)
     }
+}
+
+fn event_database_identity(database_oid: u32) -> String {
+    format!("database-oid:{database_oid}")
 }
 
 fn hash_len_prefixed(hash: &mut Sha256, value: &[u8]) {
@@ -586,11 +590,25 @@ impl LogicalTableIdentity {
 
     #[must_use]
     pub fn derive(source: &SourceIdentity, schema: &str, table: &str) -> Self {
-        let database_identity = source.event_database_identity();
+        Self::for_database(
+            source.system_identifier,
+            source.database_identity,
+            schema,
+            table,
+        )
+    }
+
+    pub(crate) fn for_database(
+        system_identifier: u64,
+        database_oid: u32,
+        schema: &str,
+        table: &str,
+    ) -> Self {
+        let database_identity = event_database_identity(database_oid);
         Self(Fingerprint::canonical(
             LOGICAL_TABLE_DOMAIN,
             &[
-                &source.system_identifier.to_be_bytes(),
+                &system_identifier.to_be_bytes(),
                 database_identity.as_bytes(),
                 schema.as_bytes(),
                 table.as_bytes(),
@@ -617,6 +635,15 @@ impl RelationSchemaVersion {
         relation_id: u32,
         canonical_schema: &[u8],
     ) -> Result<Self, RelationEncodingError> {
+        Self::derive_with_columns(logical_table, relation_id, canonical_schema, |_| {})
+    }
+
+    pub(crate) fn derive_with_columns<'a>(
+        logical_table: LogicalTableIdentity,
+        relation_id: u32,
+        canonical_schema: &'a [u8],
+        column: impl FnMut(CapturedColumn<'a>),
+    ) -> Result<Self, RelationEncodingError> {
         if canonical_schema.len() < 44 {
             return Err(RelationEncodingError::Truncated);
         }
@@ -628,7 +655,7 @@ impl RelationSchemaVersion {
         {
             return Err(RelationEncodingError::BindingMismatch);
         }
-        validate_relation_encoding(&canonical_schema[44..])?;
+        read_relation_encoding(&canonical_schema[44..], column)?;
         Ok(Self {
             logical_table,
             relation_id,
@@ -644,7 +671,17 @@ pub enum RelationEncodingError {
     InvalidEncoding,
 }
 
-fn validate_relation_encoding(bytes: &[u8]) -> Result<(), RelationEncodingError> {
+pub(crate) struct CapturedColumn<'a> {
+    pub ordinal: u32,
+    pub name: &'a str,
+    pub type_oid: u32,
+    pub nullable: bool,
+}
+
+fn read_relation_encoding<'a>(
+    bytes: &'a [u8],
+    mut column: impl FnMut(CapturedColumn<'a>),
+) -> Result<(), RelationEncodingError> {
     struct Reader<'a> {
         bytes: &'a [u8],
     }
@@ -694,21 +731,33 @@ fn validate_relation_encoding(bytes: &[u8]) -> Result<(), RelationEncodingError>
         }
         previous_attnum = Some(attnum);
         let ordinal = reader.number(4)?;
-        let name = reader.field()?;
+        let name = std::str::from_utf8(reader.field()?)
+            .map_err(|_| RelationEncodingError::InvalidEncoding)?;
         let dropped = reader.number(1)?;
         if dropped > 1
             || (dropped == 1) != (ordinal == u32::MAX)
             || (dropped == 1) != name.is_empty()
-            || std::str::from_utf8(name).is_err()
         {
             return Err(RelationEncodingError::InvalidEncoding);
         }
-        reader.take(4)?; // type OID
+        let type_oid = reader.number(4)?;
         reader.take(4)?; // typmod
         reader.take(4)?; // collation OID
-        reader.flag()?; // nullable
+        let nullable = match reader.number(1)? {
+            0 => false,
+            1 => true,
+            _ => return Err(RelationEncodingError::InvalidEncoding),
+        };
         for _ in 0..3 {
             reader.optional_hash()?;
+        }
+        if dropped == 0 {
+            column(CapturedColumn {
+                ordinal,
+                name,
+                type_oid,
+                nullable,
+            });
         }
     }
     if reader.number(1)? > 3 {

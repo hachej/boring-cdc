@@ -1,0 +1,66 @@
+{
+  "M1": {
+    "bench.orders_full": {
+      "bytes": 11267343,
+      "compressed_bytes": 11258812,
+      "parts": 17,
+      "rows": 3764,
+      "uncompressed_bytes": 11302300
+    },
+    "bench.orders_naive": {
+      "bytes": 6637760,
+      "compressed_bytes": 6629218,
+      "parts": 17,
+      "rows": 3764,
+      "uncompressed_bytes": 6686654
+    },
+    "boring_cdc.event_history_v1": {
+      "bytes": 9260463,
+      "compressed_bytes": 9230927,
+      "parts": 17,
+      "rows": 3764,
+      "uncompressed_bytes": 10908953
+    },
+    "connector_allocated_bytes": 26894336,
+    "history_rows_per_live_row": 1.896222,
+    "postgresql": {
+      "bytes": 9289728,
+      "rows": 1985
+    }
+  },
+  "M3": {
+    "bench.orders_full": {
+      "bytes": 6141817,
+      "compressed_bytes": 6140980,
+      "parts": 1,
+      "rows": 2111,
+      "uncompressed_bytes": 6168985
+    },
+    "bench.orders_naive": {
+      "bytes": 4671033,
+      "compressed_bytes": 4670517,
+      "parts": 1,
+      "rows": 2111,
+      "uncompressed_bytes": 4703164
+    },
+    "boring_cdc.event_history_v1": {
+      "bytes": 9196461,
+      "compressed_bytes": 9193266,
+      "parts": 1,
+      "rows": 3764,
+      "uncompressed_bytes": 10945418
+    },
+    "connector_allocated_bytes": 26894336,
+    "history_rows_per_live_row": 1.896222,
+    "postgresql": {
+      "bytes": 9289728,
+      "rows": 1985
+    }
+  },
+  "postgres_seed": {
+    "bytes": 8781824,
+    "items_width": 3072,
+    "rows": 2048,
+    "toast_heap_bytes": 8388608
+  }
+}

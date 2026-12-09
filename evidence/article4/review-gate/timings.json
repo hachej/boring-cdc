@@ -1,0 +1,30 @@
+{
+  "baseline_compaction_s": 0.052559,
+  "baseline_delivery_s": 0.89468,
+  "bootstrap_s": 0.555425,
+  "capture_s": 0.157335,
+  "capture_wait_s": 0.036141,
+  "catch_up_s": 0.562916,
+  "delivery_tail_s": 0.405581,
+  "delivery_wait_s": 0.405581,
+  "fixture_total_s": 8.989256,
+  "mutation_batches": [
+    {
+      "capture_to_checkpoint_s": 0.405581,
+      "checkpoint_seq": 2,
+      "commit_to_capture_s": 0.036141,
+      "commit_to_checkpoint_s": 0.441722,
+      "end_lsn": "00000000019687B8",
+      "event_count": 1,
+      "first_seq": 2,
+      "kind": "terminal",
+      "last_seq": 2,
+      "submit_to_commit_s": 0.121182,
+      "xid": 767
+    }
+  ],
+  "mutation_events_per_s": 1.776,
+  "s3_full_scan_s": 0.17454,
+  "seed_s": 0.428872,
+  "source_commit_wait_s": 0.121182
+}

@@ -1,0 +1,19 @@
+{
+  "acceptance_exit_code": 1,
+  "cases": {},
+  "exit_code": 1,
+  "gates": {
+    "two_independent_capture_stops": false
+  },
+  "mode": "schema",
+  "result": "fail",
+  "stage": "schema_capture",
+  "storage": {},
+  "timings": {
+    "case_suite_s": 100.208671
+  },
+  "workload": {
+    "destination": "unused ClickHouse endpoint",
+    "seed_rows_per_case": 10000
+  }
+}

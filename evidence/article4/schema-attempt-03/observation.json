@@ -1,0 +1,106 @@
+{
+  "acceptance_exit_code": 0,
+  "cases": {
+    "incompatible": {
+      "capture_behavior": "stopped",
+      "code": "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED",
+      "journal_proof": {
+        "confirmed_flush_lsn": "0/1C6A698",
+        "durable_journal_lsn": "0000000001C6A698",
+        "failure_class": "unsupported",
+        "feedback_bounded": true,
+        "named_error": "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED",
+        "postgres_oracle_equals_read_only_journal": true,
+        "postgres_version": "17.6 (Debian 17.6-2.pgdg13+1)",
+        "recovery": "confirmed_reseed",
+        "rejected_key_absent_from_journal": true,
+        "retry_class": "deterministic",
+        "scenario": "incompatible"
+      },
+      "later_commit_proof": {
+        "advisory_pid": 521,
+        "advisory_pid_stable": true,
+        "durable_lsn": "0000000001C6A698",
+        "durable_transaction_count": 21,
+        "failure_armed": true,
+        "failure_class": "unsupported",
+        "feedback_positions": "0/1C6A698,0/1C6A698,0/1C6A698",
+        "postgres_version": "17.6 (Debian 17.6-2.pgdg13+1)",
+        "process_alive_after_later_commit": true,
+        "replication_pid": 547,
+        "replication_pid_stable": true,
+        "retry_class": "deterministic",
+        "scenario": "incompatible",
+        "schema_version": "m2-schema-safe-stop-observation/v1"
+      },
+      "operator_step": "Stop capture and retain the old source and journal. Confirm a reseed into a new empty PostgreSQL database with the configured table definition, a new empty state directory and a new slot.",
+      "status": {
+        "capture_failures": [],
+        "code": null,
+        "exit_code": 4,
+        "freshness": null,
+        "stderr_codes": []
+      }
+    },
+    "nullable": {
+      "capture_behavior": "stopped",
+      "code": "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED",
+      "journal_proof": {
+        "confirmed_flush_lsn": "0/1AED5F0",
+        "durable_journal_lsn": "0000000001AED5F0",
+        "failure_class": "unsupported",
+        "feedback_bounded": true,
+        "named_error": "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED",
+        "postgres_oracle_equals_read_only_journal": true,
+        "postgres_version": "17.6 (Debian 17.6-2.pgdg13+1)",
+        "recovery": "confirmed_reseed",
+        "rejected_key_absent_from_journal": true,
+        "retry_class": "deterministic",
+        "scenario": "nullable"
+      },
+      "later_commit_proof": {
+        "advisory_pid": 120,
+        "advisory_pid_stable": true,
+        "durable_lsn": "0000000001AED5F0",
+        "durable_transaction_count": 21,
+        "failure_armed": true,
+        "failure_class": "unsupported",
+        "feedback_positions": "0/1AED5F0,0/1AED5F0,0/1AED5F0",
+        "postgres_version": "17.6 (Debian 17.6-2.pgdg13+1)",
+        "process_alive_after_later_commit": true,
+        "replication_pid": 154,
+        "replication_pid_stable": true,
+        "retry_class": "deterministic",
+        "scenario": "nullable",
+        "schema_version": "m2-schema-safe-stop-observation/v1"
+      },
+      "operator_step": "Stop capture and retain the old source and journal. Confirm a reseed into a new empty PostgreSQL database with the configured table definition, a new empty state directory and a new slot.",
+      "status": {
+        "capture_failures": [],
+        "code": null,
+        "exit_code": 4,
+        "freshness": null,
+        "stderr_codes": []
+      }
+    }
+  },
+  "diagnostic_codes": [
+    "M2_RELATION_SCHEMA_CHANGE_UNSUPPORTED"
+  ],
+  "exit_code": 0,
+  "gates": {
+    "two_independent_capture_stops": true
+  },
+  "mode": "schema",
+  "result": "pass",
+  "stage": "complete",
+  "storage": {},
+  "timings": {
+    "case_suite_s": 136.890709
+  },
+  "workload": {
+    "destination": "unused ClickHouse endpoint",
+    "seed_batch_rows": 500,
+    "seed_rows_per_case": 10000
+  }
+}
