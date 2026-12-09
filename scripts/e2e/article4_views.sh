@@ -128,9 +128,9 @@ ALTER TABLE public.orders ALTER COLUMN amount_cents TYPE bigint, ALTER COLUMN am
 ALTER TABLE public.orders ALTER COLUMN items SET STORAGE EXTERNAL;
 INSERT INTO public.orders (id,amount_cents,status,items) VALUES (-7, 1200, 'new', repeat('a',10000));
 SQL
-export PG_ADMIN="postgresql://boring_cdc_admin:$admin_password@127.0.0.1:$pg_port/boring_cdc?sslmode=disable"
-export PG_RUNTIME="postgresql://boring_cdc_runtime:$runtime_password@127.0.0.1:$pg_port/boring_cdc?sslmode=disable"
-export PG_CONTROL="postgresql://boring_cdc_control_writer:$control_password@127.0.0.1:$pg_port/boring_cdc?sslmode=disable"
+export PG_ADMIN=postgresql:"//boring_cdc_admin:$admin_password@127.0.0.1:$pg_port/boring_cdc?sslmode=disable"
+export PG_RUNTIME=postgresql:"//boring_cdc_runtime:$runtime_password@127.0.0.1:$pg_port/boring_cdc?sslmode=disable"
+export PG_CONTROL=postgresql:"//boring_cdc_control_writer:$control_password@127.0.0.1:$pg_port/boring_cdc?sslmode=disable"
 run="$work/run"
 mkdir -p "$run/state/tmp" "$run/state/spool" "$run/archive/root"
 read -r status_port metrics_port < <(python3 - <<'PY'

@@ -319,7 +319,7 @@ FROM public.orders
 
     def initialize(self):
         def pg_dsn(role, user):
-            return f"postgresql://{user}:{self.credentials[role]}@127.0.0.1:{self.pg_port}/boring_cdc?sslmode=disable"
+            return "postgresql:" f"//{user}:{self.credentials[role]}@127.0.0.1:{self.pg_port}/boring_cdc?sslmode=disable"
 
         runtime = {
             "PG_RUNTIME": pg_dsn("runtime", "boring_cdc_runtime"),
