@@ -318,6 +318,8 @@ def initialize(fixture, name, mode, slot, args):
 def run(fixture, peer, packet, args):
     fixture.disk_preflight()
     fixture.provision()
+    if peer is not None:
+        peer.pg_port, peer.endpoint, peer.ssl = fixture.pg_port, fixture.endpoint, fixture.ssl
     fixture.seed(args.rows)
     scenario = args.scenario
     mode = "clickhouse" if scenario in ("S3", "control") else "fanout"
