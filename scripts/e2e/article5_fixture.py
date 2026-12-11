@@ -35,6 +35,11 @@ class FanoutFixture(Fixture):
     def docker(self, *args, data=None):
         if args[0] == "run" and PG_IMAGE in args:
             args += ("-c", "shared_preload_libraries=pg_stat_statements", "-c", "track_io_timing=on")
+        if args[0] == "run" and "127.0.0.1::8443" in args:
+            # Docker reallocates an ephemeral mapping across stop/start.
+            clickhouse_port, _ = ports()
+            args = tuple(f"127.0.0.1:{clickhouse_port}:8443" if part == "127.0.0.1::8443" else part
+                         for part in args)
         return super().docker(*args, data=data)
 
     def provision(self):

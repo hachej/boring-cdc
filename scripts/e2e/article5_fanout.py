@@ -190,6 +190,7 @@ def outage(fixture, anchor, packet, args, offline):
     packet.obs["stage"] = f"{offline} outage"
     operators = packet.obs.setdefault("operator_steps", [])
     if offline == "clickhouse":
+        before_port = int(fixture.docker("port", fixture.ch_name, "8443/tcp").rsplit(":", 1)[1])
         fixture.docker("stop", "--time", "2", fixture.ch_name)
         operators.append("docker stop ClickHouse")
     else:
@@ -212,6 +213,9 @@ def outage(fixture, anchor, packet, args, offline):
     if offline == "clickhouse":
         fixture.docker("start", fixture.ch_name)
         operators.append("docker start ClickHouse")
+        after_port = int(fixture.docker("port", fixture.ch_name, "8443/tcp").rsplit(":", 1)[1])
+        packet.obs["clickhouse_restart_port"] = {"before": before_port, "after": after_port}
+        packet.gate("ClickHouse restarted on the configured port", after_port == before_port)
     else:
         operators.append(fixture.operator("destination", "resume", "archive"))
     await_deliveries([(fixture, offline, boundary["last_seq"])], packet, args, restored, "catch-up after outage")
