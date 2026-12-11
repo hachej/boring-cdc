@@ -3214,6 +3214,20 @@ pub async fn run_loaded_config(
     };
     let destination_stopped = Arc::new(AtomicBool::new(false));
     let destination_ready = Arc::new(AtomicBool::new(!bootstrap));
+    let archive_profile = crate::m5_archive_loop::ArchiveProfile::from_config(config);
+    let gc_enabled = archive_profile.is_some();
+    if let Some(profile) = archive_profile {
+        use crate::m5_archive_loop::ArchivePump;
+        let run_id = startup_run_id.clone();
+        spawn_destination_worker(
+            "archive-worker",
+            destination_writer.clone(),
+            Arc::clone(&destination_ready),
+            Arc::clone(&destination_stopped),
+            |writer| ArchivePump::start(writer, profile, run_id),
+            |pump, writer| pump.tick(writer),
+        )?;
+    }
     if public.delivery.includes_clickhouse() {
         let snapshot_relation = bootstrap_connection
             .as_ref()
@@ -3322,6 +3336,7 @@ pub async fn run_loaded_config(
     };
     let mut restart_request = restart_request;
     let mut restart_worker = None;
+    let mut next_replay_gc = std::time::Instant::now() + Duration::from_secs(1);
     let mut service_work = |runtime: &mut CaptureRuntime<JournalWriterService, _, _>| {
         if let Some(request) = &restart_request
             && runtime
@@ -3371,6 +3386,19 @@ pub async fn run_loaded_config(
             }
         }
         destination_inbox.service_one(&mut runtime.journal);
+        if gc_enabled
+            && destination_ready.load(Ordering::Acquire)
+            && std::time::Instant::now() >= next_replay_gc
+        {
+            next_replay_gc = std::time::Instant::now() + Duration::from_secs(1);
+            if runtime
+                .journal
+                .service_replay_gc(capture_epoch.clone(), public.retention.replay_window_ms.0)
+                .is_err()
+            {
+                eprintln!("M5_REPLAY_GC_DEFERRED");
+            }
+        }
         Ok(())
     };
     let control_cadence = Duration::from_millis(public.source.lock_probe_interval_ms.0);

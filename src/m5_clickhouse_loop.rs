@@ -145,7 +145,7 @@ impl DestinationWriterInbox {
     }
 }
 
-fn monotonic_ms() -> Result<u64, &'static str> {
+pub(crate) fn monotonic_ms() -> Result<u64, &'static str> {
     let mut time = std::mem::MaybeUninit::<libc::timespec>::uninit();
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, time.as_mut_ptr()) } != 0 {
         return Err("M5_CLOCK_UNAVAILABLE");
@@ -158,7 +158,7 @@ fn monotonic_ms() -> Result<u64, &'static str> {
         .ok_or("M5_CLOCK_INVALID")
 }
 
-fn unix_ms() -> Result<u64, &'static str> {
+pub(crate) fn unix_ms() -> Result<u64, &'static str> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
@@ -172,7 +172,7 @@ impl Randomness for OneRandom {
     }
 }
 
-fn random_u64() -> Result<u64, &'static str> {
+pub(crate) fn random_u64() -> Result<u64, &'static str> {
     use std::io::Read;
     let mut bytes = [0; 8];
     std::fs::File::open("/dev/urandom")

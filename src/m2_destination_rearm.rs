@@ -49,11 +49,11 @@ fn error(code: &str) -> OperatorWireResponse {
     }
 }
 
-fn digest(value: &[u8]) -> String {
+pub(crate) fn digest(value: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(value))
 }
 
-fn timestamp(ms: u64) -> Option<String> {
+pub(crate) fn timestamp(ms: u64) -> Option<String> {
     OffsetDateTime::from_unix_timestamp(i64::try_from(ms / 1_000).ok()?)
         .ok()?
         .format(format_description!(
@@ -71,7 +71,7 @@ fn now_ms() -> Option<u64> {
     )
 }
 
-fn owner_is_current(owner: &WriterConnection, run_id: &str) -> bool {
+pub(crate) fn owner_is_current(owner: &WriterConnection, run_id: &str) -> bool {
     let mut time = std::mem::MaybeUninit::<libc::timespec>::uninit();
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, time.as_mut_ptr()) } != 0 {
         return false;

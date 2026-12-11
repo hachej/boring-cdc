@@ -450,8 +450,19 @@ pub fn automatic_gc(
     // Expiry is intentionally not release: owner reconciliation must complete the two-step lifecycle.
     let mut floors = vec![replay_from_seq];
     let mut blockers = Vec::new();
+    let archive_registered: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='archive_replay_jobs')",
+        [],
+        |r| r.get(0),
+    )?;
     {
-        let mut s=tx.prepare("SELECT d.destination_id,c.journal_seq FROM destinations d JOIN destination_checkpoints c USING(destination_id) WHERE d.capture_epoch=?1")?;
+        let query = if archive_registered {
+            "SELECT d.destination_id,c.journal_seq FROM destinations d JOIN destination_checkpoints c USING(destination_id)
+             LEFT JOIN archive_replay_jobs j USING(destination_id) WHERE d.capture_epoch=?1 AND j.state IS NOT 'detached'"
+        } else {
+            "SELECT d.destination_id,c.journal_seq FROM destinations d JOIN destination_checkpoints c USING(destination_id) WHERE d.capture_epoch=?1"
+        };
+        let mut s = tx.prepare(query)?;
         for row in s.query_map([epoch], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
         })? {
@@ -479,15 +490,37 @@ pub fn automatic_gc(
         }
     }
     {
-        let mut s=tx.prepare("SELECT anchor_id,start_seq,state FROM bootstrap_anchors WHERE capture_epoch=?1 AND state IN ('building','complete')")?;
+        let mut s=tx.prepare("SELECT anchor_id,start_seq,state,expires_at,generation,post_copy_fence_seq FROM bootstrap_anchors WHERE capture_epoch=?1 AND state IN ('building','complete')")?;
         for row in s.query_map([epoch], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, u64>(4)?,
+                r.get::<_, Option<u64>>(5)?,
             ))
         })? {
-            let (id, seq, state) = row?;
+            let (id, seq, state, expires, generation, fence) = row?;
+            // Keep the historical proof intact. Expiry only releases the pin for *new* attachments.
+            let elapsed = expires
+                .strip_prefix("unix-ms:")
+                .and_then(|ms| ms.parse::<i64>().ok())
+                .is_some_and(|ms| ms <= now_ms);
+            if archive_registered && state == "complete" && elapsed {
+                let bootstrap_pending: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM destinations d
+                     LEFT JOIN destination_checkpoints c USING(destination_id)
+                     LEFT JOIN archive_replay_jobs j USING(destination_id)
+                     WHERE d.capture_epoch=?1 AND d.generation=?2 AND j.state IS NOT 'detached'
+                       AND (c.journal_seq IS NULL OR c.journal_seq<?3))",
+                    params![epoch, generation, fence],
+                    |r| r.get(0),
+                )?;
+                if !bootstrap_pending {
+                    continue;
+                }
+            }
             floors.push((seq as u64).max(1));
             blockers.push(format!("anchor:{state}:{id}"));
         }
