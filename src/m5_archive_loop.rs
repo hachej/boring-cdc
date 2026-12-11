@@ -490,6 +490,7 @@ impl ArchivePump {
         }
         let ttl = self.profile.lease_ttl;
         let mono = monotonic_ms()?;
+        let generation_id = p.binding.generation_id.clone();
         if self
             .lease
             .as_ref()
@@ -504,9 +505,11 @@ impl ArchivePump {
                 generation: p.binding.generation,
                 configuration_fingerprint: self.profile.fingerprint.clone(),
             };
-            self.lease = Some(
-                writer
+            self.lease = writer
                     .service_destination(HOLD, move |db| {
+                        if !is_attached(db.connection(), &generation_id)? {
+                            return Ok(None);
+                        }
                         db.connection().execute(
                             "UPDATE destination_generation_leases SET state='fenced',revision=revision+1
                              WHERE destination_id=?1 AND run_id!=?2 AND state='held'
@@ -516,25 +519,33 @@ impl ArchivePump {
                             params![DESTINATION,identity.run_id,mono],
                         )?;
                         acquire(db, identity, mono, ttl)
+                            .map(Some)
                             .map_err(|_| JournalError::Conflict("M5_ARCHIVE_LEASE_UNAVAILABLE"))
                     })
-                    .map_err(|error| error_code(&error))?,
-            );
+                    .map_err(|error| error_code(&error))?;
         } else if let Some(lease) = self
             .lease
             .clone()
             .filter(|lease| lease.expires_mono_ms - mono < ttl / 2)
         {
-            self.lease = Some(
-                writer
-                    .service_destination(HOLD, move |db| {
-                        renew(db, &lease, mono, ttl)
-                            .map_err(|_| JournalError::Conflict("M5_ARCHIVE_LEASE_UNAVAILABLE"))
-                    })
-                    .map_err(|error| error_code(&error))?,
-            );
+            let updated = writer
+                .service_destination(HOLD, move |db| {
+                    if !is_attached(db.connection(), &generation_id)? {
+                        return Ok(None);
+                    }
+                    renew(db, &lease, mono, ttl)
+                        .map(Some)
+                        .map_err(|_| JournalError::Conflict("M5_ARCHIVE_LEASE_UNAVAILABLE"))
+                })
+                .map_err(|error| error_code(&error))?;
+            let Some(updated) = updated else {
+                return Ok(());
+            };
+            self.lease = Some(updated);
         }
-        let lease = self.lease.clone().expect("lease acquired");
+        let Some(lease) = self.lease.clone() else {
+            return Ok(());
+        };
         let remaining = self.profile.budget_bytes.saturating_sub(p.output_bytes);
         if p.snapshot_next <= p.binding.snapshot_last {
             let last = p
@@ -684,6 +695,13 @@ impl ArchivePump {
             writer_configuration_hash: self.profile.fingerprint.clone(),
         }
     }
+}
+
+fn is_attached(db: &Connection, generation_id: &str) -> Result<bool, JournalError> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM archive_replay_jobs WHERE generation_id=?1 AND state='attached')",
+        [generation_id], |r| r.get(0),
+    ).map_err(JournalError::from)
 }
 
 fn read_snapshot(

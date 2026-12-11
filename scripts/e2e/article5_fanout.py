@@ -36,6 +36,7 @@ class Packet:
                          "transactions": [], "seed": "workload-v4-orders",
                          "schedule_ms": args.schedule_ms, "segment_bytes": args.segment_bytes,
                          "window_ms": args.window_ms, "outage_s": args.outage_s,
+                         "max_rows_per_transaction": args.batch,
                          "backfill_budget_bytes": BACKFILL_BUDGET, "connector_state_budget_bytes": STATE_BUDGET},
             "timings": {}, "correctness": {}, "source": {}, "local_bytes": {}, "storage": {}, "gates": {},
         }
@@ -248,8 +249,11 @@ def expired_replay(fixture, anchor, packet, args):
     before = fixture.retained()
     time.sleep(args.window_ms / 1000 + 2)
     blocked = fixture.retained()
+    with fixture.read_journal() as db:
+        retained, = db.execute("SELECT count(*) FROM journal_events WHERE journal_seq BETWEEN ? AND ?",
+                               (boundary["first_seq"], boundary["last_seq"])).fetchone()
     packet.gate("paused archive retained its unconsumed transaction",
-                fixture.checkpoint_for("archive") == pinned and blocked["first_seq"] <= boundary["first_seq"])
+                fixture.checkpoint_for("archive") == pinned and retained == boundary["event_count"])
     operators.append(fixture.operator("destination", "detach", "archive"))
 
     def reclaimed():
@@ -261,6 +265,9 @@ def expired_replay(fixture, anchor, packet, args):
         return None
 
     after = wait_until(reclaimed, args.timeout, "journal collection past detached archive", fixture.alive)
+    with fixture.read_journal() as db:
+        pruned, = db.execute("SELECT state FROM source_transactions WHERE last_seq=?", (boundary["last_seq"],)).fetchone()
+    packet.gate("confirmed detach made the complete transaction reclaimable", pruned == "gc_removed")
     root = fixture.run_dir / "archive/root"
 
     def effects():
@@ -281,6 +288,7 @@ def expired_replay(fixture, anchor, packet, args):
     packet.obs["retention"] = {
         "window_ms": args.window_ms, "archive_paused_checkpoint": pinned,
         "workload_boundary": boundary["last_seq"], "before": before, "while_pinned": blocked, "after": after,
+        "pinned_transaction_events": retained, "transaction_state_after_gc": pruned,
         "before_payload_bytes": blocked["payload_bytes"], "after_payload_bytes": after["payload_bytes"],
         "refusal_code": refusal.group(0), "refusal_side_effects": False,
     }

@@ -457,13 +457,33 @@ pub fn snapshot(
     }
     let journal_head = s.6.unwrap_or(0);
     let mut destinations = Vec::new();
-    let mut destination_query = c.prepare("SELECT d.destination_id,d.kind,d.capture_epoch,d.generation,d.highest_external_fence,coalesce(cp.journal_seq,0),coalesce(cp.revision,0) FROM destinations d LEFT JOIN destination_checkpoints cp USING(destination_id) ORDER BY d.destination_id LIMIT 100")?;
+    let has_archive: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='archive_replay_jobs')",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut destination_query = c.prepare(if has_archive {
+        "SELECT d.destination_id,d.kind,d.capture_epoch,d.generation,d.highest_external_fence,
+                coalesce(cp.journal_seq,0),coalesce(cp.revision,0),j.state FROM destinations d
+         LEFT JOIN destination_checkpoints cp USING(destination_id)
+         LEFT JOIN archive_replay_jobs j USING(destination_id) ORDER BY d.destination_id LIMIT 100"
+    } else {
+        "SELECT d.destination_id,d.kind,d.capture_epoch,d.generation,d.highest_external_fence,
+                coalesce(cp.journal_seq,0),coalesce(cp.revision,0),NULL FROM destinations d
+         LEFT JOIN destination_checkpoints cp USING(destination_id) ORDER BY d.destination_id LIMIT 100"
+    })?;
     for row in destination_query.query_map([], |r| {
         let id: String = r.get(0)?;
         let capture_epoch: String = r.get(2)?;
         let checkpoint_seq: u64 = r.get(5)?;
-        let lag_events = (capture_epoch == s.0).then(|| journal_head.saturating_sub(checkpoint_seq));
-        Ok(json!({"destination_fingerprint":hash(&[&id]),"kind":r.get::<_,String>(1)?,"generation":r.get::<_,u64>(3)?,"highest_external_fence":r.get::<_,u64>(4)?,"checkpoint_seq":checkpoint_seq,"checkpoint_revision":r.get::<_,u64>(6)?,"lag_events":lag_events}))
+        let attachment: Option<String> = r.get(7)?;
+        let lag_events = (capture_epoch == s.0 && attachment.as_deref() != Some("detached"))
+            .then(|| journal_head.saturating_sub(checkpoint_seq));
+        let mut destination = json!({"destination_fingerprint":hash(&[&id]),"kind":r.get::<_,String>(1)?,"generation":r.get::<_,u64>(3)?,"highest_external_fence":r.get::<_,u64>(4)?,"checkpoint_seq":checkpoint_seq,"checkpoint_revision":r.get::<_,u64>(6)?,"lag_events":lag_events});
+        if let Some(state) = attachment {
+            destination["attachment_state"] = json!(state);
+        }
+        Ok(destination)
     })? {
         destinations.push(row?);
     }
