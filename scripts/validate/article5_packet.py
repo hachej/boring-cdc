@@ -42,21 +42,23 @@ def render(obs):
     if obs.get("scope"):
         lines += ["The fixture supplied the ClickHouse generation selector. Archive publication and "
                   "its checkpoints came from the connector.", ""]
-    if obs["scenario"] == "control":
+    if obs["scenario"] == "control" and obs.get("source", {}).get("Baseline", {}).get("slot_count") == 2:
         lines += ["Both instances ran Boring CDC with separate PostgreSQL slots and separate journals. "
                   "The slots share the PostgreSQL WAL files, so the maximum retained-WAL distance "
                   "describes the combined span.", ""]
     if obs.get("retention"):
         r = obs["retention"]
+        recovered = obs.get("gates", {}).get("Final archive matches PostgreSQL") is True
+        recovery = " Recovery used a fresh state, logical slot and archive root." if recovered else ""
         lines += [f"The replay window was {r['window_ms']} ms. The paused archive kept its journal "
                   f"pin until confirmed detach. Retained payload changed from {r['before_payload_bytes']} "
                   f"bytes to {r['after_payload_bytes']} bytes across GC. The attach was refused with "
-                  f"code {r['refusal_code']}. Recovery used a fresh state, logical slot and archive root.", ""]
+                  f"code {r['refusal_code']}.{recovery}", ""]
     if obs.get("late_attach"):
         a = obs["late_attach"]
+        same = " The slot, capture epoch, and stored bootstrap proof remained the same." if a["before"] == a["after"] else ""
         lines += [f"Snapshot-query calls were {a['queries_before']} before attachment and "
-                  f"{a['queries_after']} after catch-up. The slot, capture epoch, and stored bootstrap "
-                  "proof remained the same.", ""]
+                  f"{a['queries_after']} after catch-up.{same}", ""]
     if obs.get("timings"):
         lines += table("## Time", ("Phase", "Seconds"), obs["timings"].items())
     if obs.get("correctness"):
