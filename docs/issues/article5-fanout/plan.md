@@ -49,3 +49,35 @@ Each evidence/article5/<run-id>/ packet includes observation.json, README.md, ma
 - Outage independence ends at source and journal resource limits. A retained window does not guarantee recovery beyond those limits.
 - A late attach avoids a second source snapshot only with a compatible retained anchor. A fresh recovery snapshot after expiry is a different operation.
 - Scope results to the tested release binary, versions, configuration, workload, and local filesystem. Do not claim exactly-once transport, automatic eviction of lagging destinations, production promotion, or parity with Estuary.
+
+## Operator path in the article implementation
+
+The top-level delivery setting defaults to "clickhouse". Set it to "fanout" for the shared pipeline or "archive" for an archive-only process. For either archive path, configure formats = ["jsonl"] in the archive section and prepare a dedicated archive root owned by the connector user at mode 0700. The archive uses schedule_ms and segment_bytes. The byte trigger counts journal payload bytes, and ranges end at a complete source transaction, so segment size can exceed the trigger. Keep the representative Parquet metadata at its existing settings. No Parquet writer runs in this profile.
+
+For late attachment, start in ClickHouse mode with the JSONL settings already present. From the running pipeline's directory, issue the plan against the exact anchor:
+
+~~~sh
+boring-cdc archive attach archive --from-anchor <anchor-id> --dry-run --json
+boring-cdc archive attach archive --from-anchor <anchor-id> --confirm --confirm-token <plan-token> --json
+~~~
+
+Read a fully published archive through its committed SQLite receipts and checked files. The initial local archive lineage uses selector fence 1. The reader freezes one checkpoint for the duration of a read. Supply a JSON array of typed PostgreSQL rows exported after source writes stop and the destination has delivered the terminal transaction. The verifier does not connect to PostgreSQL.
+
+~~~sh
+boring-cdc archive verify archive --selector-fence 1 --oracle-manifest <oracle.json> --json
+boring-cdc archive reconstruct archive --selector-fence 1 --output <new-file.json>
+~~~
+
+For an archive outage, use the dry-run and token-confirmed forms of destination pause archive, then destination resume archive. To relinquish replay, pause first and use the dry-run and token-confirmed forms of destination detach archive. Detach leaves published output available at its last checkpoint and can make unconsumed transactions eligible for generation-safe GC after the window. It does not release a paused archive's pin implicitly.
+
+After an expired-anchor or journal-gap refusal, preserve the old output and state. For a fresh archive recovery, use a new working directory with a distinct SQLite path, root and slot in its config. Keep the same source, table set and publication. Set delivery to "archive", then run:
+
+~~~sh
+boring-cdc init --dry-run --json
+boring-cdc init --confirm --confirm-token <plan-token> --json
+boring-cdc run --bootstrap
+~~~
+
+This recovery exports a new snapshot from PostgreSQL and can run alongside the original ClickHouse pipeline. Recheck the new archive against a fresh PostgreSQL oracle and account for the additional slot while both pipelines run. Reattaching to a missing prefix or overwriting the old root is outside this workflow.
+
+The archive profile supports one fixed-schema relation with a bigint replica key and the non-null bigint and text cells supported by the existing snapshot path. The delivery options cover one destination of each kind. SQLite and the archive root together make up the reader state. Filesystem-only readers, multi-generation archive promotion, schema migration, and general destination provisioning remain M5 work. Retained payload reclamation leaves source-transaction metadata and allocated SQLite pages. The packet reports those footprints separately.
