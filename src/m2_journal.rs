@@ -1411,6 +1411,23 @@ impl JournalWriterService {
         self.service_action(WorkClass::Gc, max_writer_hold, action)
     }
 
+    pub(crate) fn service_replay_gc(
+        &mut self,
+        epoch: String,
+        window_ms: u64,
+    ) -> Result<(), JournalError> {
+        use crate::m2_pressure::{GC_MAX_HOLD, automatic_gc, replay_floor_for_cutoff};
+        let now = crate::m5_clickhouse_loop::unix_ms().map_err(JournalError::Unavailable)? as i64;
+        let cutoff = now.saturating_sub(i64::try_from(window_ms).unwrap_or(i64::MAX));
+        self.service_action(WorkClass::Gc, GC_MAX_HOLD, move |writer| {
+            let floor = replay_floor_for_cutoff(writer, &epoch, cutoff)
+                .map_err(|_| JournalError::Unavailable("M5_REPLAY_FLOOR_UNAVAILABLE"))?;
+            automatic_gc(writer, &epoch, floor, now, 32, GC_MAX_HOLD)
+                .map(|_| ())
+                .map_err(|_| JournalError::Unavailable("M5_REPLAY_GC_DEFERRED"))
+        })
+    }
+
     fn service_action<T: 'static>(
         &mut self,
         class: WorkClass,

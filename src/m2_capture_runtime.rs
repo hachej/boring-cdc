@@ -15,11 +15,18 @@ use crate::m2_journal::{
     SourceCommit, WorkOutcome, transaction_checksum,
 };
 use crate::m2_spool::{SpoolError, TxnBuffer};
+use crate::m5_clickhouse_loop::{
+    ClickHousePump, DestinationWriterClient, DestinationWriterInbox, PumpStart,
+};
 use pg_walstream::{CancellationToken, PgReplicationConnection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 pub const OWNER_BEAD: &str = "boring-cdc-m2-capture-runtime";
 
@@ -2645,14 +2652,59 @@ fn rearm_changed_capture_limit(
     Ok(())
 }
 
+fn spawn_destination_worker<T: 'static>(
+    name: &'static str,
+    mut writer: DestinationWriterClient,
+    ready: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
+    start: impl FnOnce(&mut DestinationWriterClient) -> Result<Option<T>, &'static str> + Send + 'static,
+    tick: impl Fn(&mut T, &mut DestinationWriterClient) -> Result<(), &'static str> + Send + 'static,
+) -> Result<(), CaptureFailure> {
+    let cadence = std::time::Duration::from_millis(50);
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            while !ready.load(Ordering::Acquire) {
+                if stopped.load(Ordering::Acquire) {
+                    return;
+                }
+                std::thread::sleep(cadence);
+            }
+            if stopped.load(Ordering::Acquire) {
+                return;
+            }
+            let mut pump = match start(&mut writer) {
+                Ok(Some(pump)) => pump,
+                Ok(None) => return,
+                Err(code) => {
+                    if !stopped.load(Ordering::Acquire) {
+                        eprintln!("M5_DESTINATION_START_FAILED code={code} worker={name}");
+                    }
+                    return;
+                }
+            };
+            while !stopped.load(Ordering::Acquire) {
+                if let Err(code) = tick(&mut pump, &mut writer) {
+                    if !stopped.load(Ordering::Acquire) {
+                        eprintln!("M5_DESTINATION_WORKER_STOPPED code={code} worker={name}");
+                    }
+                    return;
+                }
+                std::thread::sleep(cadence);
+            }
+        })
+        .map(|_| ())
+        .map_err(|_| CaptureFailure::at("destination", "M5_DESTINATION_THREAD_UNAVAILABLE"))
+}
+
 /// Builds the bounded durable runtime from the canonical loaded configuration. The caller owns
 /// process supervision and the source advisory-lock guard for the full future lifetime.
 pub async fn run_loaded_config(
     config: &crate::m1_config::LoadedConfig,
     cancellation: &CancellationToken,
     ownership: &mut crate::m2_ownership::OwnershipGuard<PgSourceLock>,
-    mut destination_writer: crate::m5_clickhouse_loop::DestinationWriterClient,
-    mut destination_inbox: crate::m5_clickhouse_loop::DestinationWriterInbox,
+    destination_writer: DestinationWriterClient,
+    mut destination_inbox: DestinationWriterInbox,
     bootstrap: bool,
 ) -> Result<(), CaptureFailure> {
     use crate::m2_journal::{CommitLimits, SourceIdentity};
@@ -2975,24 +3027,31 @@ pub async fn run_loaded_config(
     } else {
         (writer, None, None)
     };
-    let anchored = if bootstrap {
+    let anchored_clickhouse = if bootstrap || !public.delivery.includes_clickhouse() {
         None
     } else {
         writer
             .connection()
-            .query_row(
-                "SELECT a.anchor_id FROM bootstrap_anchors a JOIN destinations d
-               ON d.capture_epoch=a.capture_epoch AND d.generation=a.generation
-             WHERE a.capture_epoch=?1 AND d.kind='clickhouse' AND d.configuration_fingerprint=?2
+            .prepare(
+                "SELECT d.destination_id,a.anchor_id FROM bootstrap_anchors a
+               JOIN backfill_generations g ON g.generation_id=a.generation_id
+               JOIN backfill_runs r ON r.run_id=g.run_id
+               JOIN destinations d ON d.destination_id=r.destination_id
+                 AND d.capture_epoch=a.capture_epoch AND d.generation=a.generation
+             WHERE a.capture_epoch=?1 AND d.kind='clickhouse'
+               AND d.configuration_fingerprint=?2
                AND a.state='complete'
-               AND (a.start_seq=0 OR a.lower_stitch_lsn=a.snapshot_boundary_lsn) LIMIT 1",
+               AND (a.start_seq=0 OR a.lower_stitch_lsn=a.snapshot_boundary_lsn)",
+            )
+            .map_err(|_| CaptureFailure::at("destination", "M5_BASELINE_STORE_FAILED"))?
+            .query_one(
                 rusqlite::params![capture_epoch, config.fingerprints().destination],
-                |row| row.get::<_, String>(0),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
             .optional()
             .map_err(|_| CaptureFailure::at("destination", "M5_BASELINE_STORE_FAILED"))?
     };
-    let recovered_relation = anchored.and_then(|anchor| {
+    let recovered_relation = anchored_clickhouse.as_ref().and_then(|(_, anchor)| {
         let table = &public.tables.first()?.source_relation;
         let contracts = crate::article1_capture::preflight_idle_capture(&capture_config).ok()?;
         let relation = contracts.into_values().find(|contract| {
@@ -3159,69 +3218,61 @@ pub async fn run_loaded_config(
     } else {
         (None, None)
     };
-    let snapshot_relation = bootstrap_connection
-        .as_ref()
-        .and_then(|(_, contracts)| select_relation(contracts))
-        .or_else(|| restart_request.as_ref().map(|req| req.relation.clone()))
-        .or(recovered_relation);
+    let destination_stopped = Arc::new(AtomicBool::new(false));
+    let destination_ready = Arc::new(AtomicBool::new(!bootstrap));
+    let archive_profile = crate::m5_archive_loop::ArchiveProfile::from_config(config);
+    let gc_enabled = archive_profile.is_some();
+    if let Some(profile) = archive_profile {
+        use crate::m5_archive_loop::ArchivePump;
+        let run_id = startup_run_id.clone();
+        spawn_destination_worker(
+            "archive-worker",
+            destination_writer.clone(),
+            Arc::clone(&destination_ready),
+            Arc::clone(&destination_stopped),
+            |writer| ArchivePump::start(writer, profile, run_id),
+            |pump, writer| pump.tick(writer),
+        )?;
+    }
+    if public.delivery.includes_clickhouse() {
+        let snapshot_relation = bootstrap_connection
+            .as_ref()
+            .and_then(|(_, contracts)| select_relation(contracts))
+            .or_else(|| restart_request.as_ref().map(|req| req.relation.clone()))
+            .or(recovered_relation);
+        let destination_start = PumpStart {
+            snapshot_relation,
+            journal_path: journal_path.clone(),
+            capture_epoch: capture_epoch.clone(),
+            run_id: startup_run_id.clone(),
+            destination_id: anchored_clickhouse
+                .map(|(id, _)| id)
+                .unwrap_or_else(|| "clickhouse".into()),
+            destination_fingerprint: config.fingerprints().destination.clone(),
+            public_endpoint: public.clickhouse.endpoint.clone(),
+            runtime_dsn: config.clickhouse_runtime_dsn().unwrap_or("").to_owned(),
+            max_events: usize::try_from(public.limits.max_transaction_events)
+                .map_err(|_| CaptureFailure::at("destination", "M5_RANGE_LIMIT_INVALID"))?,
+            max_bytes: usize::try_from(public.limits.max_transaction_bytes.0)
+                .map_err(|_| CaptureFailure::at("destination", "M5_RANGE_LIMIT_INVALID"))?,
+            lease_ttl_ms: public
+                .source
+                .maximum_operation_ms
+                .0
+                .saturating_mul(3)
+                .max(30_000),
+        };
+        spawn_destination_worker(
+            "clickhouse-worker",
+            destination_writer.clone(),
+            Arc::clone(&destination_ready),
+            Arc::clone(&destination_stopped),
+            |writer| ClickHousePump::start(writer, destination_start),
+            ClickHousePump::tick,
+        )?;
+    }
     let bootstrap_connection = bootstrap_connection.or(restart_connection);
-    let destination_start = crate::m5_clickhouse_loop::PumpStart {
-        snapshot_relation,
-        journal_path: journal_path.clone(),
-        capture_epoch: capture_epoch.clone(),
-        run_id: startup_run_id.clone(),
-        destination_fingerprint: config.fingerprints().destination.clone(),
-        public_endpoint: public.clickhouse.endpoint.clone(),
-        runtime_dsn: config.clickhouse_runtime_dsn().unwrap_or("").to_owned(),
-        max_events: usize::try_from(public.limits.max_transaction_events)
-            .map_err(|_| CaptureFailure::at("destination", "M5_RANGE_LIMIT_INVALID"))?,
-        max_bytes: usize::try_from(public.limits.max_transaction_bytes.0)
-            .map_err(|_| CaptureFailure::at("destination", "M5_RANGE_LIMIT_INVALID"))?,
-        lease_ttl_ms: public
-            .source
-            .maximum_operation_ms
-            .0
-            .saturating_mul(3)
-            .max(30_000),
-    };
     let restart_writer = destination_writer.clone();
-    let destination_stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let destination_stop = std::sync::Arc::clone(&destination_stopped);
-    let destination_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!bootstrap));
-    let destination_wait = std::sync::Arc::clone(&destination_ready);
-    std::thread::Builder::new()
-        .name("clickhouse-worker".into())
-        .spawn(move || {
-            while !destination_wait.load(std::sync::atomic::Ordering::Acquire) {
-                if destination_stop.load(std::sync::atomic::Ordering::Acquire) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            let mut pump = match crate::m5_clickhouse_loop::ClickHousePump::start(
-                &mut destination_writer,
-                destination_start,
-            ) {
-                Ok(Some(pump)) => pump,
-                Ok(None) => return,
-                Err(code) => {
-                    if !destination_stop.load(std::sync::atomic::Ordering::Acquire) {
-                        eprintln!("M5_DESTINATION_START_FAILED code={code}");
-                    }
-                    return;
-                }
-            };
-            while !destination_stop.load(std::sync::atomic::Ordering::Acquire) {
-                if let Err(code) = pump.tick(&mut destination_writer) {
-                    if !destination_stop.load(std::sync::atomic::Ordering::Acquire) {
-                        eprintln!("M5_DESTINATION_WORKER_STOPPED code={code}");
-                    }
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        })
-        .map_err(|_| CaptureFailure::at("destination", "M5_DESTINATION_THREAD_UNAVAILABLE"))?;
     let mut runtime = CaptureRuntime::new(
         writer_service,
         factory,
@@ -3293,6 +3344,7 @@ pub async fn run_loaded_config(
     };
     let mut restart_request = restart_request;
     let mut restart_worker = None;
+    let mut next_replay_gc = std::time::Instant::now() + Duration::from_secs(1);
     let mut service_work = |runtime: &mut CaptureRuntime<JournalWriterService, _, _>| {
         if let Some(request) = &restart_request
             && runtime
@@ -3338,10 +3390,23 @@ pub async fn run_loaded_config(
         if let Some(copy) = bootstrap_copy.as_mut() {
             copy.tick(&mut runtime.journal)?;
             if copy.complete() {
-                destination_ready.store(true, std::sync::atomic::Ordering::Release);
+                destination_ready.store(true, Ordering::Release);
             }
         }
         destination_inbox.service_one(&mut runtime.journal);
+        if gc_enabled
+            && destination_ready.load(Ordering::Acquire)
+            && std::time::Instant::now() >= next_replay_gc
+        {
+            next_replay_gc = std::time::Instant::now() + Duration::from_secs(1);
+            if runtime
+                .journal
+                .service_replay_gc(capture_epoch.clone(), public.retention.replay_window_ms.0)
+                .is_err()
+            {
+                eprintln!("M5_REPLAY_GC_DEFERRED");
+            }
+        }
         Ok(())
     };
     let control_cadence = Duration::from_millis(public.source.lock_probe_interval_ms.0);
@@ -3383,7 +3448,7 @@ pub async fn run_loaded_config(
             result = Err(error);
         }
     }
-    destination_stopped.store(true, std::sync::atomic::Ordering::Release);
+    destination_stopped.store(true, Ordering::Release);
     drop(heartbeat_lane);
     if matches!(&result, Err(error) if error.code == "M2_RECEIVE_FRAME_LIMIT") {
         let held = hold_capture_safe_stop(
@@ -3417,6 +3482,44 @@ pub mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
     static NEXT: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn a_failed_destination_worker_does_not_stop_its_peer() {
+        let (writer, _inbox) = crate::m5_clickhouse_loop::writer_channel();
+        let ready = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (failed, failure) = std::sync::mpsc::channel();
+        let (tick, progress) = std::sync::mpsc::channel();
+
+        spawn_destination_worker(
+            "failing-destination-test",
+            writer.clone(),
+            Arc::clone(&ready),
+            Arc::clone(&stopped),
+            |_| Ok(Some(())),
+            move |_, _| {
+                failed.send(()).map_err(|_| "TEST_FAILURE_CHANNEL_CLOSED")?;
+                Err("TEST_DESTINATION_FAILED")
+            },
+        )
+        .unwrap();
+        spawn_destination_worker(
+            "working-destination-test",
+            writer,
+            Arc::clone(&ready),
+            Arc::clone(&stopped),
+            |_| Ok(Some(())),
+            move |_, _| tick.send(()).map_err(|_| "TEST_PROGRESS_CHANNEL_CLOSED"),
+        )
+        .unwrap();
+
+        ready.store(true, Ordering::Release);
+        let failure = failure.recv_timeout(Duration::from_secs(2));
+        let progress = progress.recv_timeout(Duration::from_secs(2));
+        stopped.store(true, Ordering::Release);
+        assert!(failure.is_ok());
+        assert!(progress.is_ok());
+    }
 
     #[test]
     fn startup_gate_requires_a_valid_persisted_rearm_before_ownership() {

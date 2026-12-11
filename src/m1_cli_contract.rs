@@ -60,6 +60,7 @@ pub enum Grammar {
     DestinationPromote,
     DestinationRetire,
     DestinationVerify,
+    ArchiveAttach,
     ArchiveReconstruct,
     ArchiveVerify,
     Replay,
@@ -105,7 +106,7 @@ impl Grammar {
                 "destination rearm DESTINATION (--dry-run|--confirm --confirm-token TOKEN) [--json]"
             }
             Grammar::DestinationDetach => {
-                "destination detach DESTINATION --confirm --confirm-token TOKEN [--json]"
+                "destination detach DESTINATION (--dry-run|--confirm --confirm-token TOKEN) [--json]"
             }
             Grammar::DestinationPromote => {
                 "destination promote DESTINATION --generation ID --confirm --confirm-token TOKEN [--json]"
@@ -118,6 +119,9 @@ impl Grammar {
             }
             Grammar::ArchiveReconstruct => {
                 "archive reconstruct DESTINATION --selector-fence FENCE --output PATH [--json]"
+            }
+            Grammar::ArchiveAttach => {
+                "archive attach DESTINATION --from-anchor ANCHOR (--dry-run|--confirm --confirm-token TOKEN) [--json]"
             }
             Grammar::ArchiveVerify => {
                 "archive verify DESTINATION --selector-fence FENCE --oracle-manifest PATH [--json]"
@@ -436,7 +440,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         "boring-cdc-m5-ops-cli",
         Mutation,
         OfflineEligible,
-        Confirm,
+        DryRunThenConfirm,
         true,
         OWNER_DEST,
         SAFE,
@@ -480,6 +484,19 @@ pub static COMMANDS: &[CommandSpec] = &[
         &[],
         &[],
         DestinationVerify,
+    ),
+    spec!(
+        "CMD-ARCHIVE-ATTACH",
+        &["archive", "attach"],
+        "base",
+        "boring-cdc-m5-late-bootstrap",
+        Mutation,
+        LiveOwner,
+        DryRunThenConfirm,
+        true,
+        OWNER_SOURCE,
+        SAFE,
+        ArchiveAttach,
     ),
     spec!(
         "CMD-ARCHIVE-RECONSTRUCT",
@@ -1295,12 +1312,24 @@ impl Grammar {
             Grammar::DestinationPause | Grammar::DestinationResume | Grammar::DestinationRearm => {
                 (&["--dry-run", "--confirm", "--confirm-token", "--json"], 1)
             }
-            Grammar::DestinationDetach => (&["--confirm", "--confirm-token", "--json"], 1),
+            Grammar::DestinationDetach => {
+                (&["--dry-run", "--confirm", "--confirm-token", "--json"], 1)
+            }
             Grammar::DestinationPromote | Grammar::DestinationRetire => (
                 &["--generation", "--confirm", "--confirm-token", "--json"],
                 1,
             ),
             Grammar::DestinationVerify => (&["--from-seq", "--json"], 1),
+            Grammar::ArchiveAttach => (
+                &[
+                    "--from-anchor",
+                    "--dry-run",
+                    "--confirm",
+                    "--confirm-token",
+                    "--json",
+                ],
+                1,
+            ),
             Grammar::ArchiveReconstruct => (&["--selector-fence", "--output", "--json"], 1),
             Grammar::ArchiveVerify => (&["--selector-fence", "--oracle-manifest", "--json"], 1),
             Grammar::Replay => (
@@ -1422,7 +1451,7 @@ impl Grammar {
                 positional_after_path(spec, a) && dry_or_confirmed(a, "--dry-run", "--confirm")
             }
             Grammar::DestinationDetach => {
-                positional_after_path(spec, a) && confirmed(a, "--confirm")
+                positional_after_path(spec, a) && dry_or_confirmed(a, "--dry-run", "--confirm")
             }
             Grammar::DestinationPromote | Grammar::DestinationRetire => {
                 positional_after_path(spec, a)
@@ -1437,6 +1466,11 @@ impl Grammar {
                 positional_after_path(spec, a)
                     && value_after(a, "--selector-fence")
                     && value_after(a, "--output")
+            }
+            Grammar::ArchiveAttach => {
+                positional_after_path(spec, a)
+                    && value_after(a, "--from-anchor")
+                    && dry_or_confirmed(a, "--dry-run", "--confirm")
             }
             Grammar::ArchiveVerify => {
                 positional_after_path(spec, a)
@@ -1630,7 +1664,7 @@ pub mod tests {
             .collect();
         assert_eq!(ids.len(), COMMANDS.len());
         assert_eq!(keys.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 29);
+        assert_eq!(COMMANDS.len(), 30);
         for s in COMMANDS {
             assert!(s.id.starts_with("CMD-"));
             assert!(s.owner_bead.starts_with("boring-cdc-"));
@@ -1692,6 +1726,7 @@ pub mod tests {
             "destination detach d --confirm --confirm-token t",
             "destination verify d --from-seq 1 --json",
             "archive reconstruct d --selector-fence 3 --output out",
+            "archive attach archive --from-anchor a --dry-run --json",
             "replay d --since now --new-generation 2 --confirm-replay --confirm-token t",
             "journal inspect --event-id e --explain --json",
             "journal gc --dry-run",

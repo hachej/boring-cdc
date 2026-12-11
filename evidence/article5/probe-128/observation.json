@@ -1,0 +1,287 @@
+{
+  "clickhouse_history": {
+    "Baseline": {
+      "duplicate_events": 0,
+      "physical_rows": 128,
+      "unique_events": 128
+    },
+    "Final": {
+      "duplicate_events": 0,
+      "physical_rows": 261,
+      "unique_events": 261
+    }
+  },
+  "conflicts": {
+    "event_identity_conflicts": 0,
+    "selector_conflicts": 0
+  },
+  "connector_logs": {
+    "shared": {
+      "archive_delivery_failures": 0,
+      "codes": []
+    }
+  },
+  "correctness": {
+    "Baseline ClickHouse": {
+      "duplicates": 0,
+      "extra": 0,
+      "missing": 0,
+      "rows": 128,
+      "state_sha256": "f0dc777a53ce735cba9ce9187302228caffd613b900ec81a5be1890ab511ddca",
+      "wrong": 0
+    },
+    "Baseline archive": {
+      "duplicates": 0,
+      "extra": 0,
+      "journal_events": 1,
+      "missing": 0,
+      "oracle_sha256": "8eed62aeefe494be49c7712e9042f3b6cbf15c11ab114c6ea5ac99992fcd15e4",
+      "rows": 128,
+      "snapshot_rows": 128,
+      "state_sha256": "8eed62aeefe494be49c7712e9042f3b6cbf15c11ab114c6ea5ac99992fcd15e4",
+      "wrong": 0
+    },
+    "Final ClickHouse": {
+      "duplicates": 0,
+      "extra": 0,
+      "missing": 0,
+      "rows": 128,
+      "state_sha256": "e5c5e37fc2671d0b280e5a744d27835c1aab3af3c1cb8f88dde5cd57022f7cb0",
+      "wrong": 0
+    },
+    "Final archive": {
+      "duplicates": 0,
+      "extra": 0,
+      "journal_events": 135,
+      "missing": 0,
+      "oracle_sha256": "801caa88c5dfa9c09a0434c3a32252f9ef3460d98dfec8c832d7a588b89bc207",
+      "rows": 128,
+      "snapshot_rows": 128,
+      "state_sha256": "801caa88c5dfa9c09a0434c3a32252f9ef3460d98dfec8c832d7a588b89bc207",
+      "wrong": 0
+    }
+  },
+  "disk_preflight": {
+    "shared_volume": true,
+    "volumes": {
+      "docker": {
+        "device": 12907065612641443941,
+        "free_bytes": 45585354752,
+        "required_bytes": 10737418240
+      },
+      "journal": {
+        "device": 12907065612641443941,
+        "free_bytes": 45585354752,
+        "required_bytes": 18253611008
+      }
+    }
+  },
+  "docker_isolation": {
+    "external_container_starts": 0,
+    "fixture_container_starts": 2,
+    "monitor_running_at_end": true,
+    "preexisting_running_containers": 3
+  },
+  "exit_code": 0,
+  "gates": {
+    "Baseline ClickHouse matches PostgreSQL": true,
+    "Baseline archive matches PostgreSQL": true,
+    "Final ClickHouse matches PostgreSQL": true,
+    "Final archive matches PostgreSQL": true,
+    "baseline slot count": true,
+    "conflict_preflights": true,
+    "one_live_generation": true,
+    "terminal slot count": true,
+    "timed Docker isolation": true
+  },
+  "hardware": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 45585358848,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      3.96875,
+      5.2197265625,
+      4.0400390625
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "local_bytes": {
+    "ClickHouse history in active parts": 654585,
+    "PostgreSQL orders relation": 729088,
+    "shared SQLite files": 5380744,
+    "shared archive files": 959668,
+    "shared retained journal payload": 258197
+  },
+  "result": "pass",
+  "scale_reason": "Small probe with complete workload coverage to size the scenario runs.",
+  "scenario": "S1",
+  "scope": {
+    "capture_epoch": 1,
+    "generation": 1,
+    "logical_table_id": "3f7ba061ee1a74ea8a585761fe819dce74e84d6ce1cfa45933e716bacd0eaf32"
+  },
+  "source": {
+    "Baseline": {
+      "decoded_bytes": 202,
+      "decoded_transactions": 1,
+      "max_retained_wal_bytes": 504,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/1A15498",
+          "restart_lsn": "0/1A152A0",
+          "retained_wal_bytes": 504,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 202,
+          "total_txns": 1
+        }
+      ]
+    },
+    "Final": {
+      "decoded_bytes": 26564,
+      "decoded_transactions": 9,
+      "max_retained_wal_bytes": 109120,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/1A2FCE0",
+          "restart_lsn": "0/1A152A0",
+          "retained_wal_bytes": 109120,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 26564,
+          "total_txns": 9
+        }
+      ]
+    },
+    "Terminal workload": {
+      "decoded_bytes": 26564,
+      "decoded_transactions": 9,
+      "max_retained_wal_bytes": 109120,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/1A2FCE0",
+          "restart_lsn": "0/1A152A0",
+          "retained_wal_bytes": 109120,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 26564,
+          "total_txns": 9
+        }
+      ]
+    }
+  },
+  "stage": "complete",
+  "storage": {
+    "postgres_seed": {
+      "bytes": 622592,
+      "items_width": 3072,
+      "rows": 128,
+      "toast_heap_bytes": 524288
+    }
+  },
+  "timings": {
+    "Fixture wall time": 13.120796,
+    "Mutation delivery after terminal commit archive": 0.715337,
+    "Mutation delivery after terminal commit clickhouse": 1.632833,
+    "Primary archive baseline delivery": 0.58946,
+    "Primary bootstrap": 0.65905,
+    "Primary clickhouse baseline delivery": 1.208051
+  },
+  "workload": {
+    "backfill_budget_bytes": 4294967296,
+    "connector_state_budget_bytes": 12884901888,
+    "items_width": 3072,
+    "outage_s": 15,
+    "requested_seed_rows": 128,
+    "schedule_ms": 750,
+    "seed": "workload-v4-orders",
+    "segment_bytes": 1048576,
+    "transactions": [
+      {
+        "capture_after_commit_s": 0.098506,
+        "end_lsn": "0000000001A172E0",
+        "event_count": 32,
+        "first_seq": 2,
+        "label": "workload paid 1",
+        "last_seq": 33,
+        "source_commit_s": 0.082258
+      },
+      {
+        "capture_after_commit_s": 0.094849,
+        "end_lsn": "0000000001A188A0",
+        "event_count": 32,
+        "first_seq": 34,
+        "label": "workload shipped 1",
+        "last_seq": 65,
+        "source_commit_s": 0.084725
+      },
+      {
+        "capture_after_commit_s": 0.062352,
+        "end_lsn": "0000000001A1A248",
+        "event_count": 32,
+        "first_seq": 66,
+        "label": "workload delivered 1",
+        "last_seq": 97,
+        "source_commit_s": 0.094646
+      },
+      {
+        "capture_after_commit_s": 0.062049,
+        "end_lsn": "0000000001A24DB8",
+        "event_count": 12,
+        "first_seq": 98,
+        "label": "workload edit items",
+        "last_seq": 109,
+        "source_commit_s": 0.095346
+      },
+      {
+        "capture_after_commit_s": 0.035757,
+        "end_lsn": "0000000001A25688",
+        "event_count": 12,
+        "first_seq": 110,
+        "label": "workload delete",
+        "last_seq": 121,
+        "source_commit_s": 0.073038
+      },
+      {
+        "capture_after_commit_s": 0.063905,
+        "end_lsn": "0000000001A2FB70",
+        "event_count": 12,
+        "first_seq": 122,
+        "label": "workload insert",
+        "last_seq": 133,
+        "source_commit_s": 0.077403
+      },
+      {
+        "capture_after_commit_s": 0.009389,
+        "end_lsn": "0000000001A2FC50",
+        "event_count": 1,
+        "first_seq": 134,
+        "label": "workload terminal",
+        "last_seq": 134,
+        "source_commit_s": 0.096343
+      }
+    ],
+    "window_ms": 86400000
+  },
+  "workload_decoding": {
+    "decoded_bytes": 26362,
+    "decoded_transactions": 8
+  }
+}

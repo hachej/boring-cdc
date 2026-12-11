@@ -7,8 +7,9 @@ use crate::m2_journal::{CopiedRange, sha256};
 use crate::m2_schema::WriterConnection;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 const FILE_MODE: u32 = 0o600;
 const DIR_MODE: u32 = 0o700;
 const FORMAT_VERSION: &str = "boring-jsonl-v1";
+const SNAPSHOT_FORMAT_VERSION: &str = "boring-jsonl-snapshot-v1";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SegmentIntent {
@@ -131,6 +133,30 @@ impl OpenedDir {
     fn sync(&self) -> Result<(), ArchiveError> {
         self.file.sync_all()?;
         Ok(())
+    }
+
+    fn open_read(&self, name: &str) -> Result<File, ArchiveError> {
+        let name = std::ffi::CString::new(name).map_err(|_| ArchiveError::Invalid("path NUL"))?;
+        let fd = unsafe {
+            libc::openat(
+                self.file.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        let metadata = file.metadata()?;
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.permissions().mode() & 0o777 != FILE_MODE
+        {
+            return Err(ArchiveError::Blocked("unsafe archive file"));
+        }
+        Ok(file)
     }
 }
 struct RootDir {
@@ -392,6 +418,38 @@ fn commit_jsonl_segment_inner(
     fault: ArchiveFault,
     completed_failure: Option<&crate::failure_policy::FailureRecord>,
 ) -> Result<PublishedSegment, ArchiveError> {
+    // Keep the convenience API for the existing M2 acceptance and recovery paths.
+    check_component(&intent.intent_id)?;
+    let root_dir = RootDir::open(root)?;
+    let (part, manifest, hash) = staged_bytes(intent, range)?;
+    let tx = writer
+        .connection_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    select_jsonl_intent(&tx, intent, 1)?;
+    tx.commit()?;
+    crate::m2_fault_status::fault_hook(crate::m2_fault_status::FaultHook::ArchiveIntentDurable);
+    fail(ArchiveFault::AfterIntent, fault)?;
+    let segment = publish_files(&root_dir, intent, &part, &manifest, hash, fault)?;
+    let tx = writer
+        .connection_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    finish_jsonl_segment(&tx, intent, &segment, 1, completed_failure)?;
+    tx.commit()?;
+    crate::m2_fault_status::fault_hook(crate::m2_fault_status::FaultHook::CheckpointAfterCommit);
+    Ok(segment.publication)
+}
+
+pub(crate) struct DurableSegment {
+    pub publication: PublishedSegment,
+    pub marker_hash: String,
+    pub bytes: u64,
+}
+
+pub(crate) fn select_jsonl_intent(
+    tx: &rusqlite::Transaction<'_>,
+    intent: &SegmentIntent,
+    initial_seq: u64,
+) -> Result<(), ArchiveError> {
     check_component(&intent.intent_id)?;
     if intent.start_seq == 0
         || intent.end_seq < intent.start_seq
@@ -400,64 +458,144 @@ fn commit_jsonl_segment_inner(
     {
         return Err(ArchiveError::Invalid("invalid intent"));
     }
-    let root_dir = RootDir::open(root)?;
-    let (part, manifest, manifest_hash) = staged_bytes(intent, range)?;
     let selection = sha256(&serde_json::to_vec(intent)?);
+    let generation_row:Option<(String,String,i64,Option<String>)>=tx.query_row("SELECT destination_id,capture_epoch,generation,anchor_id FROM archive_generations WHERE generation_id=?1 AND state IN ('candidate','live')",[&intent.generation_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+    if generation_row
+        != Some((
+            intent.destination_id.clone(),
+            intent.capture_epoch.clone(),
+            intent.generation as i64,
+            intent.anchor_id.clone(),
+        ))
     {
-        let tx = writer
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let generation_row:Option<(String,String,i64,String,Option<String>)>=tx.query_row("SELECT destination_id,capture_epoch,generation,state,anchor_id FROM archive_generations WHERE generation_id=?1",[&intent.generation_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?;
-        if generation_row
-            != Some((
-                intent.destination_id.clone(),
-                intent.capture_epoch.clone(),
-                intent.generation as i64,
-                "candidate".into(),
-                intent.anchor_id.clone(),
-            ))
-        {
-            return Err(ArchiveError::Blocked("candidate generation mismatch"));
-        }
-        let prior_checkpoint: Option<u64> = tx
-            .query_row(
-                "SELECT journal_seq FROM destination_checkpoints WHERE destination_id=?1",
-                [&intent.destination_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let already_published: bool = tx
-            .query_row(
-                "SELECT state='published' FROM archive_segment_intents WHERE intent_id=?1",
-                [&intent.intent_id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or(false);
-        let expected_start = prior_checkpoint.map_or(Some(1), |v| v.checked_add(1));
-        if !(already_published && prior_checkpoint == Some(intent.end_seq))
-            && expected_start != Some(intent.start_seq)
-        {
-            return Err(ArchiveError::Blocked(
-                "publication range is not checkpoint-contiguous",
-            ));
-        }
-        tx.execute("INSERT INTO archive_segment_intents(intent_id,generation_id,first_seq,last_seq,selection_digest,state) VALUES(?1,?2,?3,?4,?5,'selected') ON CONFLICT(intent_id) DO NOTHING",params![intent.intent_id,intent.generation_id,intent.start_seq,intent.end_seq,selection])?;
-        let got:(String,i64,i64,String)=tx.query_row("SELECT generation_id,first_seq,last_seq,selection_digest FROM archive_segment_intents WHERE intent_id=?1",[&intent.intent_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
-        if got
-            != (
-                intent.generation_id.clone(),
-                intent.start_seq as i64,
-                intent.end_seq as i64,
-                selection,
-            )
-        {
-            return Err(ArchiveError::Blocked("immutable intent mismatch"));
-        }
-        tx.commit()?;
+        return Err(ArchiveError::Blocked("archive generation mismatch"));
     }
-    crate::m2_fault_status::fault_hook(crate::m2_fault_status::FaultHook::ArchiveIntentDurable);
-    fail(ArchiveFault::AfterIntent, fault)?;
+    let prior_checkpoint: Option<u64> = tx
+        .query_row(
+            "SELECT journal_seq FROM destination_checkpoints WHERE destination_id=?1",
+            [&intent.destination_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let already_published: bool = tx
+        .query_row(
+            "SELECT state='published' FROM archive_segment_intents WHERE intent_id=?1",
+            [&intent.intent_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let expected_start = prior_checkpoint.map_or(Some(initial_seq), |v| v.checked_add(1));
+    if !(already_published && prior_checkpoint == Some(intent.end_seq))
+        && expected_start != Some(intent.start_seq)
+    {
+        return Err(ArchiveError::Blocked(
+            "publication range is not checkpoint-contiguous",
+        ));
+    }
+    tx.execute("INSERT INTO archive_segment_intents(intent_id,generation_id,first_seq,last_seq,selection_digest,state) VALUES(?1,?2,?3,?4,?5,'selected') ON CONFLICT(intent_id) DO NOTHING",params![intent.intent_id,intent.generation_id,intent.start_seq,intent.end_seq,selection])?;
+    let got:(String,i64,i64,String)=tx.query_row("SELECT generation_id,first_seq,last_seq,selection_digest FROM archive_segment_intents WHERE intent_id=?1",[&intent.intent_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    if got
+        != (
+            intent.generation_id.clone(),
+            intent.start_seq as i64,
+            intent.end_seq as i64,
+            selection,
+        )
+    {
+        return Err(ArchiveError::Blocked("immutable intent mismatch"));
+    }
+    Ok(())
+}
+
+pub(crate) fn publish_jsonl_segment(
+    root: &Path,
+    intent: &SegmentIntent,
+    range: &CopiedRange,
+    remaining_bytes: u64,
+) -> Result<DurableSegment, ArchiveError> {
+    let (part, manifest, manifest_hash) = staged_bytes(intent, range)?;
+    publish_with_budget(
+        root,
+        intent,
+        &part,
+        &manifest,
+        manifest_hash,
+        remaining_bytes,
+    )
+}
+
+pub(crate) fn publish_snapshot_segment(
+    root: &Path,
+    intent: &SegmentIntent,
+    rows: &[(u64, Vec<u8>)],
+    remaining_bytes: u64,
+) -> Result<DurableSegment, ArchiveError> {
+    let mut part = Vec::new();
+    if rows.len() as u64 != intent.end_seq - intent.start_seq + 1 {
+        return Err(ArchiveError::Blocked("snapshot segment has a gap"));
+    }
+    for (offset, (seq, payload)) in rows.iter().enumerate() {
+        if *seq != intent.start_seq + offset as u64 {
+            return Err(ArchiveError::Blocked("snapshot segment has a gap"));
+        }
+        let row: serde_json::Value = serde_json::from_slice(payload)?;
+        part.extend(canonical_line(
+            &serde_json::json!({"snapshot_seq":seq,"row":row}),
+        )?);
+    }
+    let manifest = canonical_line(&Manifest {
+        format_version: SNAPSHOT_FORMAT_VERSION,
+        intent,
+        enabled_formats: ["jsonl"],
+        event_count: rows.len(),
+        schema_fingerprints: Vec::new(),
+        source_identifier_mappings: Default::default(),
+        parts: [Part {
+            path: "events.jsonl",
+            sha256: sha256(&part),
+            size: part.len() as u64,
+        }],
+    })?;
+    let hash = sha256(&manifest);
+    publish_with_budget(root, intent, &part, &manifest, hash, remaining_bytes)
+}
+
+fn publish_with_budget(
+    root: &Path,
+    intent: &SegmentIntent,
+    part: &[u8],
+    manifest: &[u8],
+    manifest_hash: String,
+    remaining_bytes: u64,
+) -> Result<DurableSegment, ArchiveError> {
+    // Reserve room for the small readiness marker before making any file changes.
+    if (part.len() + manifest.len()) as u64 + 512 > remaining_bytes {
+        return Err(ArchiveError::Blocked("archive byte budget exceeded"));
+    }
+    let root_dir = RootDir::open(root)?;
+    if unsafe { libc::flock(root_dir.file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    publish_files(
+        &root_dir,
+        intent,
+        part,
+        manifest,
+        manifest_hash,
+        ArchiveFault::None,
+    )
+}
+
+fn publish_files(
+    root_dir: &RootDir,
+    intent: &SegmentIntent,
+    part: &[u8],
+    manifest: &[u8],
+    manifest_hash: String,
+    fault: ArchiveFault,
+) -> Result<DurableSegment, ArchiveError> {
+    check_component(&intent.intent_id)?;
     let (temp_name, final_name) = names(intent);
     let mut adopted = false;
     let reusable_temp = if let Some(existing_temp) = root_dir.child(&temp_name)? {
@@ -468,7 +606,7 @@ fn commit_jsonl_segment_inner(
         None
     };
     let final_handle = if let Some(dir) = root_dir.child(&final_name)? {
-        validate_final(&dir, intent, &manifest_hash, &part, &manifest)?;
+        validate_final(&dir, intent, &manifest_hash, part, manifest)?;
         adopted = true;
         dir
     } else {
@@ -481,12 +619,12 @@ fn commit_jsonl_segment_inner(
                 .ok_or(ArchiveError::Blocked("temporary directory disappeared"))?
         };
         let mut part_file = checked_file(&temp_handle.path("events.jsonl"))?;
-        part_file.write_all(&part)?;
+        part_file.write_all(part)?;
         fail(ArchiveFault::AfterWrite, fault)?;
         part_file.sync_all()?;
         crate::m2_fault_status::fault_hook(crate::m2_fault_status::FaultHook::ArchiveFileSynced);
         fail(ArchiveFault::AfterFileSync, fault)?;
-        write_sync(&temp_handle.path("manifest.pending.json"), &manifest)?;
+        write_sync(&temp_handle.path("manifest.pending.json"), manifest)?;
         temp_handle.sync()?;
         crate::m2_fault_status::fault_hook(
             crate::m2_fault_status::FaultHook::ArchiveDirectorySynced,
@@ -505,9 +643,7 @@ fn commit_jsonl_segment_inner(
         final_handle
     };
     fail(ArchiveFault::BeforeMarker, fault)?;
-    let marker = canonical_line(
-        &serde_json::json!({"format_version":FORMAT_VERSION,"intent_id":intent.intent_id,"manifest_sha256":manifest_hash}),
-    )?;
+    let marker = ready_marker(intent, &manifest_hash)?;
     let marker_path = final_handle.path("SEGMENT_READY");
     if marker_path.exists() {
         if checked_read(&marker_path)? != marker {
@@ -524,10 +660,158 @@ fn commit_jsonl_segment_inner(
     root_dir.sync()?;
     crate::m2_fault_status::fault_hook(crate::m2_fault_status::FaultHook::CheckpointBeforeCommit);
     fail(ArchiveFault::BeforeCheckpoint, fault)?;
-    let marker_hash = sha256(&marker);
-    let tx = writer
-        .connection_mut()
-        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    Ok(DurableSegment {
+        publication: PublishedSegment {
+            segment_dir: PathBuf::from(final_name),
+            manifest_hash,
+            checkpoint: intent.end_seq,
+            adopted,
+        },
+        marker_hash: sha256(&marker),
+        bytes: (part.len() + manifest.len() + marker.len()) as u64,
+    })
+}
+
+fn ready_marker(intent: &SegmentIntent, manifest_hash: &str) -> Result<Vec<u8>, ArchiveError> {
+    canonical_line(
+        &serde_json::json!({"format_version":FORMAT_VERSION,"intent_id":intent.intent_id,"manifest_sha256":manifest_hash}),
+    )
+}
+
+#[derive(Deserialize)]
+struct ReadManifest {
+    format_version: String,
+    intent: SegmentIntent,
+    enabled_formats: [String; 1],
+    event_count: u64,
+    schema_fingerprints: Vec<String>,
+    parts: [ReadPart; 1],
+}
+
+#[derive(Deserialize)]
+struct ReadPart {
+    path: String,
+    sha256: String,
+    size: u64,
+}
+
+/// Read committed segments through one open archive root. The caller must discard its
+/// reconstruction if any line or final digest fails validation.
+pub(crate) struct SegmentReader(RootDir);
+
+impl SegmentReader {
+    pub(crate) fn open(root: &Path) -> Result<Self, ArchiveError> {
+        Ok(Self(RootDir::open(root)?))
+    }
+
+    pub(crate) fn visit(
+        &self,
+        intent: &SegmentIntent,
+        manifest_digest: &str,
+        marker_digest: &str,
+        snapshot: bool,
+        schema: &str,
+        mut line: impl FnMut(&[u8]) -> Result<(), ArchiveError>,
+    ) -> Result<(), ArchiveError> {
+        let (_, directory) = names(intent);
+        let dir = self
+            .0
+            .child(&directory)?
+            .ok_or(ArchiveError::Blocked("committed archive segment missing"))?;
+        let mut bytes = Vec::new();
+        dir.open_read("manifest.pending.json")?
+            .take(64 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 64 * 1024 || sha256(&bytes) != manifest_digest {
+            return Err(ArchiveError::Blocked("archive manifest digest mismatch"));
+        }
+        let manifest: ReadManifest = serde_json::from_slice(&bytes)?;
+        let [part] = manifest.parts;
+        let expected_format = if snapshot {
+            SNAPSHOT_FORMAT_VERSION
+        } else {
+            FORMAT_VERSION
+        };
+        let expected_count = intent
+            .end_seq
+            .checked_sub(intent.start_seq)
+            .and_then(|count| count.checked_add(1));
+        if manifest.intent != *intent
+            || manifest.format_version != expected_format
+            || manifest.enabled_formats != ["jsonl"]
+            || Some(manifest.event_count) != expected_count
+            || (snapshot && !manifest.schema_fingerprints.is_empty())
+            || manifest
+                .schema_fingerprints
+                .iter()
+                .any(|entry| entry != schema)
+            || manifest.schema_fingerprints.len() > 1
+            || part.path != "events.jsonl"
+        {
+            return Err(ArchiveError::Blocked(
+                "archive manifest differs from receipt",
+            ));
+        }
+        let marker = ready_marker(intent, manifest_digest)?;
+        bytes.clear();
+        dir.open_read("SEGMENT_READY")?
+            .take(marker.len() as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes != marker || sha256(&bytes) != marker_digest {
+            return Err(ArchiveError::Blocked("archive ready marker mismatch"));
+        }
+
+        let file = dir.open_read("events.jsonl")?;
+        if file.metadata()?.len() != part.size {
+            return Err(ArchiveError::Blocked("archive part size mismatch"));
+        }
+        let mut reader = BufReader::new(file.take(part.size.saturating_add(1)));
+        let mut hash = Sha256::new();
+        let mut size = 0u64;
+        let mut count = 0;
+        // A WAL line hex-encodes an event of at most 8 MiB, plus its JSONL envelope.
+        const MAX_LINE: u64 = 16 * 1024 * 1024 + 1024;
+        loop {
+            bytes.clear();
+            let read = (&mut reader)
+                .take(MAX_LINE + 1)
+                .read_until(b'\n', &mut bytes)?;
+            if read == 0 {
+                break;
+            }
+            size += read as u64;
+            count += 1;
+            if read as u64 > MAX_LINE
+                || bytes.last() != Some(&b'\n')
+                || size > part.size
+                || count > manifest.event_count
+            {
+                return Err(ArchiveError::Blocked("invalid archive JSONL boundary"));
+            }
+            hash.update(&bytes);
+            line(&bytes)?;
+        }
+        if size != part.size
+            || count != manifest.event_count
+            || format!("{:x}", hash.finalize()) != part.sha256
+        {
+            return Err(ArchiveError::Blocked(
+                "archive part digest or count mismatch",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn finish_jsonl_segment(
+    tx: &rusqlite::Transaction<'_>,
+    intent: &SegmentIntent,
+    segment: &DurableSegment,
+    initial_seq: u64,
+    completed_failure: Option<&crate::failure_policy::FailureRecord>,
+) -> Result<(), ArchiveError> {
+    let manifest_hash = segment.publication.manifest_hash.as_str();
+    let marker_hash = segment.marker_hash.as_str();
     let intent_state: String = tx.query_row(
         "SELECT state FROM archive_segment_intents WHERE intent_id=?1",
         [&intent.intent_id],
@@ -548,7 +832,7 @@ fn commit_jsonl_segment_inner(
         [&intent.intent_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    if existing != (manifest_hash.clone(), marker_hash) {
+    if existing != (manifest_hash.to_owned(), marker_hash.to_owned()) {
         return Err(ArchiveError::Blocked("durable segment hash mismatch"));
     }
     if intent_state != "published" {
@@ -566,7 +850,8 @@ fn commit_jsonl_segment_inner(
         .optional()?;
     let idempotent_checkpoint = current_checkpoint == Some(intent.end_seq);
     if !idempotent_checkpoint
-        && current_checkpoint.map_or(Some(1), |v| v.checked_add(1)) != Some(intent.start_seq)
+        && current_checkpoint.map_or(Some(initial_seq), |v| v.checked_add(1))
+            != Some(intent.start_seq)
     {
         return Err(ArchiveError::Blocked(
             "checkpoint publication is not contiguous",
@@ -590,7 +875,7 @@ fn commit_jsonl_segment_inner(
         );
         let operation = PreparedFailureOperation::from_policy_action(action, None)
             .ok_or(ArchiveError::Blocked("archive failure completion rejected"))?;
-        operation.execute(&tx)?;
+        operation.execute(tx)?;
     }
     let complete:String=tx.query_row("SELECT transaction_id FROM source_transactions WHERE capture_epoch=?1 AND last_seq=?2 AND state='committed'",params![intent.capture_epoch,intent.end_seq],|r|r.get(0)).map_err(|_|ArchiveError::Blocked("checkpoint is not complete transaction boundary"))?;
     let changed=tx.execute("INSERT INTO destination_checkpoints(destination_id,capture_epoch,anchor_id,configuration_fingerprint,generation,complete_transaction_id,journal_seq,current_failure_id,revision) VALUES(?1,?2,?3,?4,?5,?6,?7,NULL,0) ON CONFLICT(destination_id) DO UPDATE SET complete_transaction_id=excluded.complete_transaction_id,journal_seq=excluded.journal_seq,revision=destination_checkpoints.revision+1 WHERE destination_checkpoints.capture_epoch=excluded.capture_epoch AND destination_checkpoints.generation=excluded.generation AND destination_checkpoints.configuration_fingerprint=excluded.configuration_fingerprint AND destination_checkpoints.anchor_id IS excluded.anchor_id AND destination_checkpoints.journal_seq<=excluded.journal_seq",params![intent.destination_id,intent.capture_epoch,intent.anchor_id,intent.writer_configuration_hash,intent.generation,complete,intent.end_seq])?;
@@ -609,14 +894,7 @@ fn commit_jsonl_segment_inner(
     {
         return Err(ArchiveError::Blocked("checkpoint readback mismatch"));
     }
-    tx.commit()?;
-    crate::m2_fault_status::fault_hook(crate::m2_fault_status::FaultHook::CheckpointAfterCommit);
-    Ok(PublishedSegment {
-        segment_dir: PathBuf::from(final_name),
-        manifest_hash,
-        checkpoint: intent.end_seq,
-        adopted,
-    })
+    Ok(())
 }
 fn validate_final(
     dir: &OpenedDir,

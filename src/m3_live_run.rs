@@ -8,7 +8,7 @@ use pg_walstream::PgReplicationConnection;
 use rusqlite::{OptionalExtension, params};
 
 use crate::article1_capture::{CaptureConfig, CaptureFailure, preflight_active_capture};
-use crate::m1_config::LoadedConfig;
+use crate::m1_config::{DeliveryMode, Fingerprints, LoadedConfig};
 use crate::m1_decoder::RelationContract;
 use crate::m1_source_identity::Fingerprint;
 use crate::m2_journal::{JournalError, JournalWriterService};
@@ -27,7 +27,43 @@ use crate::m3_planner::{
 };
 
 const IMPORTER: &str = "initial-copy";
-const DESTINATION: &str = "clickhouse";
+
+#[derive(Clone, Copy)]
+enum BootstrapDestination {
+    ClickHouse,
+    Archive,
+}
+
+impl BootstrapDestination {
+    fn configured(mode: DeliveryMode) -> Self {
+        if mode.includes_clickhouse() {
+            Self::ClickHouse
+        } else {
+            Self::Archive
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::ClickHouse => "clickhouse",
+            Self::Archive => "archive",
+        }
+    }
+
+    fn fingerprint(self, fingerprints: &Fingerprints) -> &str {
+        match self {
+            Self::ClickHouse => &fingerprints.destination,
+            Self::Archive => &fingerprints.archive,
+        }
+    }
+
+    fn initial_generation(self, clickhouse_generation: u64) -> u64 {
+        match self {
+            Self::ClickHouse => clickhouse_generation,
+            Self::Archive => 1,
+        }
+    }
+}
 
 fn bootstrap_error(error: BootstrapError) -> CaptureFailure {
     let code = match error {
@@ -145,10 +181,13 @@ pub(crate) fn start(
     let [table] = public.tables.as_slice() else {
         return Err(fail("M3_SINGLE_RELATION_PROFILE_REQUIRED"));
     };
-    let generation = i64::try_from(public.clickhouse.destination_generation)
-        .ok()
-        .filter(|value| *value > 0)
-        .ok_or_else(|| fail("M3_GENERATION_INVALID"))?;
+    let destination = BootstrapDestination::configured(public.delivery);
+    let destination_fingerprint = destination.fingerprint(config.fingerprints());
+    let generation =
+        i64::try_from(destination.initial_generation(public.clickhouse.destination_generation))
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or_else(|| fail("M3_GENERATION_INVALID"))?;
     let (system_id, db_id): (String, String) = writer.connection().query_row(
         "SELECT source_system_id,database_id FROM source_state WHERE singleton=1 AND durable_journal_seq IS NULL",
         [], |row| Ok((row.get(0)?, row.get(1)?)),
@@ -199,8 +238,8 @@ pub(crate) fn start(
         ),
     };
     writer.connection().execute(
-        "INSERT INTO destinations(destination_id,kind,configuration_fingerprint,capture_epoch,generation) VALUES(?1,'clickhouse',?2,?3,?4) ON CONFLICT(destination_id) DO NOTHING",
-        params![DESTINATION, config.fingerprints().destination, capture_epoch, generation],
+        "INSERT INTO destinations(destination_id,kind,configuration_fingerprint,capture_epoch,generation) VALUES(?1,?1,?2,?3,?4) ON CONFLICT(destination_id) DO NOTHING",
+        params![destination.id(), destination_fingerprint, capture_epoch, generation],
     ).map_err(|_| fail("M3_DESTINATION_STATE_FAILED"))?;
     let started = Instant::now();
     let (mut bootstrap, exporter_age_at_release_ms) = BootstrapRuntime::start_with_exporter_bound(
@@ -213,7 +252,7 @@ pub(crate) fn start(
             slot_name: public.source.slot.clone(),
             generation: generation as u64,
             table_set_fingerprint: config.fingerprints().table_set.clone(),
-            configuration_fingerprint: config.fingerprints().destination.clone(),
+            configuration_fingerprint: destination_fingerprint.to_owned(),
             importers: vec![ImporterAssignment {
                 importer_id: IMPORTER.to_owned(),
                 assigned_ranges_digest: importer_assignment.clone(),
@@ -256,6 +295,7 @@ pub(crate) fn start(
         })
         .ok_or_else(|| fail("M3_RELATION_CONTRACT_MISSING"))?;
     let copy = ReadySnapshot {
+        destination,
         fence,
         backfill_run_id: run_id.to_owned(),
         start_seq: 0,
@@ -328,7 +368,8 @@ impl RestartSnapshot {
         let dsn = self.dsn.as_str();
         let hold = Duration::from_millis(public.source.maximum_operation_ms.0);
         let epoch = self.capture_epoch.clone();
-        let configuration = self.fingerprints.destination.clone();
+        let destination = BootstrapDestination::configured(public.delivery);
+        let configuration = destination.fingerprint(&self.fingerprints).to_owned();
         let table_set = self.fingerprints.table_set.clone();
         let prior = writer.service_backfill(hold, move |writer| {
             writer.connection().query_row(
@@ -346,7 +387,7 @@ impl RestartSnapshot {
                     AND g.generation=d.generation
                     AND NOT EXISTS(SELECT 1 FROM bootstrap_anchors a WHERE a.capture_epoch=b.capture_epoch AND a.generation=g.generation AND a.state='complete')
                ORDER BY g.generation DESC LIMIT 1",
-                params![epoch,DESTINATION,configuration,table_set],
+                params![epoch,destination.id(),configuration,table_set],
                 |r| Ok(InterruptedCopy {
                     intent: r.get(0)?, run: r.get(1)?, generation_id: r.get(2)?,
                     generation: r.get(3)?, backends: [r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?],
@@ -388,7 +429,7 @@ impl RestartSnapshot {
         let owner = self.run_id.clone();
         let epoch = self.capture_epoch.clone();
         let slot = self.source.slot_name.clone();
-        let configuration = self.fingerprints.destination.clone();
+        let configuration = destination.fingerprint(&self.fingerprints).to_owned();
         let table_set = self.fingerprints.table_set.clone();
         let lower = writer.service_backfill(hold, move |writer| {
             let state: String = writer.connection().query_row(
@@ -408,7 +449,7 @@ impl RestartSnapshot {
                     owner_run_id: &owner,
                     backfill_run_id: &run_id,
                     generation_id: &candidate_id,
-                    destination_id: DESTINATION,
+                    destination_id: destination.id(),
                     capture_epoch: &epoch,
                     generation,
                     slot_name: &slot,
@@ -551,7 +592,15 @@ impl RestartSnapshot {
         let pin = lower.clone();
         let now_ms = self.now_ms;
         writer.service_backfill(hold, move |writer| {
-            bind_restart_to_planner(writer, &pin, &proof, previous, generation, now_ms)
+            bind_restart_to_planner(
+                writer,
+                &pin,
+                &proof,
+                destination,
+                previous,
+                generation,
+                now_ms,
+            )
         })?;
         let mut nonce = [0u8; 16];
         std::fs::File::open("/dev/urandom")
@@ -580,6 +629,7 @@ impl RestartSnapshot {
             ),
         };
         ReadySnapshot {
+            destination,
             fence,
             backfill_run_id,
             start_seq: lower.lower_stitch_seq,
@@ -597,6 +647,7 @@ fn bind_restart_to_planner(
     writer: &mut WriterConnection,
     lower: &crate::m3_restart::LowerStitch,
     schema: &crate::m3_bootstrap::SnapshotSchemaProof,
+    destination: BootstrapDestination,
     previous: u64,
     generation: u64,
     now_ms: i64,
@@ -640,7 +691,7 @@ fn bind_restart_to_planner(
         "UPDATE destinations SET generation=?2,revision=revision+1 WHERE destination_id=?1 AND generation=?3 AND capture_epoch=?4
          AND NOT EXISTS(SELECT 1 FROM destination_checkpoints WHERE destination_id=?1)
          AND current_failure_id IS NULL",
-        params![DESTINATION,generation,previous,schema.capture_epoch],
+        params![destination.id(),generation,previous,schema.capture_epoch],
     )?;
     if [choose, ready, importer, selected] != [1; 4] {
         return Err(JournalError::Conflict("M3_RESTART_BINDING_STALE"));
@@ -650,6 +701,7 @@ fn bind_restart_to_planner(
 }
 
 struct ReadySnapshot {
+    destination: BootstrapDestination,
     fence: FenceIntentInput,
     backfill_run_id: String,
     start_seq: u64,
@@ -790,7 +842,7 @@ impl ReadySnapshot {
         let plan = PlanInput {
             run_id: self.backfill_run_id,
             generation_id: self.fence.generation_id.clone(),
-            destination_id: DESTINATION.to_owned(),
+            destination_id: self.destination.id().to_owned(),
             capture_epoch: self.fence.capture_epoch.to_string(),
             generation: self.fence.generation as u64,
             bootstrap_intent_id: self.fence.bootstrap_intent_id.clone(),

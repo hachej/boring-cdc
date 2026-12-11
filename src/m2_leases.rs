@@ -106,7 +106,7 @@ pub fn derive_external_namespace(
     Ok(format!("generation-{}", sha256(&encoded)))
 }
 
-fn valid_in(
+pub(crate) fn valid_in(
     transaction: &Transaction<'_>,
     token: &LeaseToken,
     now: u64,

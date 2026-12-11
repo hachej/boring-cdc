@@ -619,7 +619,7 @@
     "owner_bead": "boring-cdc-m5-ops-cli",
     "class": "mutation",
     "ownership": "offline_eligible",
-    "confirmation": "confirm",
+    "confirmation": "dry_run_then_confirm",
     "json": true,
     "exit_codes": [
       0,
@@ -776,6 +776,52 @@
     "control_revisions": [],
     "predicates": [],
     "grammar": "destination_verify"
+  },
+  {
+    "id": "CMD-ARCHIVE-ATTACH",
+    "path": [
+      "archive",
+      "attach"
+    ],
+    "operation_variant": "base",
+    "owner_bead": "boring-cdc-m5-late-bootstrap",
+    "class": "mutation",
+    "ownership": "live_owner",
+    "confirmation": "dry_run_then_confirm",
+    "json": true,
+    "exit_codes": [
+      0,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "runbook_ids": [
+      "RB-OPERATOR-COMMAND"
+    ],
+    "redaction": [
+      "confirm_token",
+      "nonce",
+      "dsn",
+      "raw_path",
+      "raw_driver_error"
+    ],
+    "control_revisions": [
+      "ownership_revision",
+      "run_id",
+      "source_identity",
+      "capture_epoch",
+      "configuration_fingerprint",
+      "table_set_fingerprint"
+    ],
+    "predicates": [
+      "ownership_current",
+      "plan_unexpired",
+      "fingerprints_match",
+      "resources_sufficient"
+    ],
+    "grammar": "archive_attach"
   },
   {
     "id": "CMD-ARCHIVE-RECONSTRUCT",

@@ -20,6 +20,8 @@ use boring_cdc::m2_operator_requests::{
 use boring_cdc::m2_operator_socket::OperatorSocket;
 use boring_cdc::m2_reconcile::{journal_report, recover_report};
 use boring_cdc::m2_status_listener::{StatusListener, server_tls_config};
+use boring_cdc::m5_archive_loop::ArchiveProfile;
+use boring_cdc::{m5_archive_operations, m5_archive_reader};
 use pg_walstream::CancellationToken;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -238,10 +240,16 @@ fn run_m2(bootstrap: bool) -> Result<(), ReaderFailure> {
     let owner_run_id = run_id.clone();
     let (destination_writer, destination_inbox) = boring_cdc::m5_clickhouse_loop::writer_channel();
     let operator_writer = destination_writer.clone();
+    let archive_profile = ArchiveProfile::from_config(&config);
     let _operator_socket =
         OperatorSocket::start(&config.public().operator, move |request| match request {
             request @ (OperatorWireRequest::Invoke { .. } | OperatorWireRequest::Apply { .. }) => {
-                operator_mutation_dispatch(&operator_writer, &owner_run_id, request)
+                operator_mutation_dispatch(
+                    &operator_writer,
+                    &owner_run_id,
+                    archive_profile.clone(),
+                    request,
+                )
             }
             request => operator_result_dispatch(&journal_path, &owner_run_id, request),
         })
@@ -317,14 +325,24 @@ fn operator_error(code: &str, message: &str) -> OperatorWireResponse {
 fn operator_mutation_dispatch(
     writer: &boring_cdc::m5_clickhouse_loop::DestinationWriterClient,
     current_run_id: &str,
+    archive_profile: Option<ArchiveProfile>,
     request: OperatorWireRequest,
 ) -> OperatorWireResponse {
     let run_id = current_run_id.to_owned();
     writer
         .service_destination(Duration::from_secs(5), move |owner| {
-            Ok(boring_cdc::m2_destination_rearm::handle(
-                owner, &run_id, request,
-            ))
+            if m5_archive_operations::routes(owner, &request) {
+                Ok(m5_archive_operations::handle(
+                    owner,
+                    &run_id,
+                    archive_profile.as_ref(),
+                    request,
+                ))
+            } else {
+                Ok(boring_cdc::m2_destination_rearm::handle(
+                    owner, &run_id, request,
+                ))
+            }
         })
         .unwrap_or_else(|_| {
             operator_error(
@@ -334,7 +352,7 @@ fn operator_mutation_dispatch(
         })
 }
 
-fn destination_rearm_command(parsed: &boring_cdc::m1_cli_contract::ParsedCommand) {
+fn destination_owner_command(parsed: &boring_cdc::m1_cli_contract::ParsedCommand) {
     let report = match fresh_status_report() {
         Ok(report) => report,
         Err(error) => {
@@ -371,7 +389,8 @@ fn destination_rearm_command(parsed: &boring_cdc::m1_cli_contract::ParsedCommand
             std::process::exit(ExitCode::Invalid as i32);
         };
         let parts: Vec<_> = token.split('.').collect();
-        let target_digest = format!("sha256:{:x}", Sha256::digest(parsed.argv[2].as_bytes()));
+        let target_digest = m5_archive_operations::confirmation_prefix(&parsed.argv)
+            .unwrap_or_else(|| format!("sha256:{:x}", Sha256::digest(parsed.argv[2].as_bytes())));
         if parts.len() != 5
             || parts.iter().any(|part| !part.starts_with("sha256:"))
             || parts[0] != target_digest
@@ -420,7 +439,7 @@ fn destination_rearm_command(parsed: &boring_cdc::m1_cli_contract::ParsedCommand
                 println!("{}", serde_json::to_string(&plan).expect("plan"));
             } else {
                 println!(
-                    "destination retry plan: {}\nconfirm token: {}",
+                    "destination plan: {}\nconfirm token: {}",
                     plan.plan_id,
                     plan.confirmation.confirm_token.as_deref().unwrap_or("")
                 );
@@ -590,6 +609,121 @@ fn write_stdout(bytes: &[u8]) -> Result<(), ()> {
         .and_then(|_| out.flush())
         .map_err(|_| ())
 }
+
+fn archive_reader_command(
+    parsed: &boring_cdc::m1_cli_contract::ParsedCommand,
+) -> Result<(CliEnvelope, ExitCode), ReaderFailure> {
+    let unavailable = || {
+        ReaderFailure::unavailable(
+            "M5_ARCHIVE_CONFIG_UNAVAILABLE",
+            "JSONL archive configuration is unavailable",
+        )
+    };
+    let text = std::fs::read_to_string("boring-cdc.toml").map_err(|_| unavailable())?;
+    let config =
+        load_str_for(&text, &ProcessEnvironment, LoadPurpose::Status).map_err(|_| unavailable())?;
+    let profile = ArchiveProfile::from_config(&config).ok_or_else(unavailable)?;
+    let value = |flag: &str| {
+        parsed
+            .argv
+            .windows(2)
+            .find(|pair| pair[0] == flag)
+            .map(|pair| pair[1].as_str())
+    };
+    let invalid = || ReaderFailure {
+        code: "M5_ARCHIVE_ARGUMENT_INVALID",
+        message: "archive argument is invalid",
+        exit: ExitCode::Invalid,
+    };
+    let fence = value("--selector-fence")
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(invalid)?;
+    let archive =
+        m5_archive_reader::reconstruct(&profile, &parsed.argv[2], fence).map_err(|error| {
+            match error {
+                boring_cdc::m2_jsonl::ArchiveError::Invalid(_) => invalid(),
+                boring_cdc::m2_jsonl::ArchiveError::Blocked(_)
+                | boring_cdc::m2_jsonl::ArchiveError::Json(_) => ReaderFailure {
+                    code: "M5_ARCHIVE_INTEGRITY_FAILED",
+                    message: "published archive cannot be verified",
+                    exit: ExitCode::Integrity,
+                },
+                _ => ReaderFailure::unavailable(
+                    "M5_ARCHIVE_UNAVAILABLE",
+                    "no readable committed archive exists",
+                ),
+            }
+        })?;
+    let mut data = serde_json::json!({"checkpoint":archive.checkpoint,"generation":archive.generation,
+        "selector_fence":archive.selector_fence,"snapshot_rows":archive.snapshot_rows,
+        "journal_events":archive.journal_events,"duplicate_events":0,"rows":archive.rows.len()});
+    let matches = if let Some(path) = value("--oracle-manifest") {
+        let file = std::fs::File::open(path).map_err(|_| invalid())?;
+        let limit = config.public().limits.process_memory_bytes.0 / 2;
+        if file.metadata().map_err(|_| invalid())?.len() > limit {
+            return Err(invalid());
+        }
+        let oracle = serde_json::from_reader(file.take(limit + 1)).map_err(|_| invalid())?;
+        let compared = archive.verify(&oracle).map_err(|_| invalid())?;
+        data["verification"] = serde_json::to_value(&compared).expect("verification serializes");
+        compared.matches
+    } else {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = value("--output").ok_or_else(invalid)?;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|_| {
+                ReaderFailure::unavailable(
+                    "M5_ARCHIVE_OUTPUT_UNAVAILABLE",
+                    "reconstruction output cannot be created exclusively",
+                )
+            })?;
+        let rows: Vec<_> = archive.rows.into_values().collect();
+        serde_json::to_writer(&file, &rows).map_err(|_| {
+            ReaderFailure::unavailable("M5_ARCHIVE_OUTPUT_FAILED", "reconstruction output failed")
+        })?;
+        true
+    };
+    Ok((
+        CliEnvelope {
+            schema_version: CLI_SCHEMA_VERSION,
+            command: parsed.spec.id.into(),
+            outcome: if matches { "success" } else { "failed" }.into(),
+            code: if matches {
+                "M5_ARCHIVE_READ_OK"
+            } else {
+                "M5_ARCHIVE_ORACLE_MISMATCH"
+            }
+            .into(),
+            message: if matches {
+                "archive checkpoint read complete"
+            } else {
+                "archive differs from PostgreSQL oracle"
+            }
+            .into(),
+            capture_epoch: Some(archive.capture_epoch),
+            data,
+            request_id: None,
+            run_id: None,
+            condition: None,
+            runbook_id: None,
+            warnings: vec![],
+            next_commands: vec![],
+            plan_digest: None,
+            postcondition_evidence_digest: None,
+            mutation_trace: None,
+        },
+        if matches {
+            ExitCode::Success
+        } else {
+            ExitCode::Integrity
+        },
+    ))
+}
+
 fn read_only_journal_command(
     parsed: &boring_cdc::m1_cli_contract::ParsedCommand,
 ) -> Result<CliEnvelope, ReaderFailure> {
@@ -936,9 +1070,33 @@ fn main() {
             let _ = write_stdout(command_help(parsed.spec).as_bytes());
         }
         Ok(parsed) => {
-            if parsed.spec.id == "CMD-DESTINATION-REARM" {
-                destination_rearm_command(&parsed);
+            if parsed.spec.id == "CMD-DESTINATION-REARM"
+                || m5_archive_operations::confirmation_prefix(&parsed.argv).is_some()
+            {
+                destination_owner_command(&parsed);
                 return;
+            }
+            if matches!(
+                parsed.spec.id,
+                "CMD-ARCHIVE-RECONSTRUCT" | "CMD-ARCHIVE-VERIFY"
+            ) {
+                match archive_reader_command(&parsed) {
+                    Ok((result, exit)) => {
+                        let text = if parsed.json {
+                            serde_json::to_string(&result).expect("archive envelope")
+                        } else {
+                            format!("{}: {}", result.code, result.message)
+                        };
+                        if write_stdout(format!("{text}\n").as_bytes()).is_err() {
+                            return;
+                        }
+                        std::process::exit(exit as i32);
+                    }
+                    Err(error) => {
+                        eprintln!("{}: {}", error.code, error.message);
+                        std::process::exit(error.exit as i32);
+                    }
+                }
             }
             if parsed.spec.id == "CMD-STATUS" {
                 match status_command() {

@@ -9,7 +9,7 @@ cmp "$generated" tests/fixtures/m1_cli/envelopes-v1.json
 python3 - tests/fixtures/m1_cli/registry-v2.json <<'PY'
 import json,sys
 items=json.load(open(sys.argv[1]))
-assert len(items)==29
+assert len(items)==30
 assert len({x['id'] for x in items})==len(items)
 assert len({(tuple(x['path']),x['operation_variant']) for x in items})==len(items)
 assert all(x['owner_bead'].startswith('boring-cdc-') for x in items)
@@ -18,4 +18,4 @@ PY
 for owner in $(python3 -c 'import json; print(" ".join(sorted({x["owner_bead"] for x in json.load(open("tests/fixtures/m1_cli/registry-v2.json"))})))'); do
  br show "$owner" >/dev/null
 done
-printf 'm1 cli registry pass schema=1 commands=29 owners=resolvable golden=exact cleanup=complete\n'
+printf 'm1 cli registry pass schema=1 commands=30 owners=resolvable golden=exact cleanup=complete\n'

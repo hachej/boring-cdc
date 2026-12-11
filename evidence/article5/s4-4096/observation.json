@@ -1,0 +1,553 @@
+{
+  "clickhouse_history": {
+    "Baseline": {
+      "duplicate_events": 0,
+      "physical_rows": 4096,
+      "unique_events": 4096
+    },
+    "Final": {
+      "duplicate_events": 0,
+      "physical_rows": 7554,
+      "unique_events": 7554
+    }
+  },
+  "conflicts": {
+    "event_identity_conflicts": 0,
+    "selector_conflicts": 0
+  },
+  "connector_logs": {
+    "recovery": {
+      "archive_delivery_failures": 0,
+      "codes": []
+    },
+    "shared": {
+      "archive_delivery_failures": 0,
+      "codes": []
+    }
+  },
+  "correctness": {
+    "Baseline ClickHouse": {
+      "duplicates": 0,
+      "extra": 0,
+      "missing": 0,
+      "rows": 4096,
+      "state_sha256": "1c5287efc91f5c686d8654c464b67d606145ebf5fe03cd69d2c86326f96381f5",
+      "wrong": 0
+    },
+    "Baseline archive": {
+      "duplicates": 0,
+      "extra": 0,
+      "journal_events": 4,
+      "missing": 0,
+      "oracle_sha256": "422acf2903d61594de46959e1d3ba3907e9bbe55be072b07ee2062f8c28898da",
+      "rows": 4096,
+      "snapshot_rows": 4096,
+      "state_sha256": "422acf2903d61594de46959e1d3ba3907e9bbe55be072b07ee2062f8c28898da",
+      "wrong": 0
+    },
+    "Final ClickHouse": {
+      "duplicates": 0,
+      "extra": 0,
+      "missing": 0,
+      "rows": 4096,
+      "state_sha256": "5d966bc9c722a0c1a0dea308184596da8a91adb4fd1a713d1150ab83bb466b04",
+      "wrong": 0
+    },
+    "Final archive": {
+      "duplicates": 0,
+      "extra": 0,
+      "journal_events": 7,
+      "missing": 0,
+      "oracle_sha256": "9ba89965cb9405d0058589e9f0392af3a75c3e2e1cde671dd427ebe2042c764a",
+      "rows": 4096,
+      "snapshot_rows": 4096,
+      "state_sha256": "9ba89965cb9405d0058589e9f0392af3a75c3e2e1cde671dd427ebe2042c764a",
+      "wrong": 0
+    }
+  },
+  "disk_preflight": {
+    "shared_volume": true,
+    "volumes": {
+      "docker": {
+        "device": 12907065612641443941,
+        "free_bytes": 45575360512,
+        "required_bytes": 10737418240
+      },
+      "journal": {
+        "device": 12907065612641443941,
+        "free_bytes": 45575360512,
+        "required_bytes": 18253611008
+      }
+    }
+  },
+  "docker_isolation": {
+    "external_container_starts": 0,
+    "fixture_container_starts": 2,
+    "monitor_running_at_end": true,
+    "preexisting_running_containers": 3
+  },
+  "exit_code": 0,
+  "gates": {
+    "Baseline ClickHouse matches PostgreSQL": true,
+    "Baseline archive matches PostgreSQL": true,
+    "Final ClickHouse matches PostgreSQL": true,
+    "Final archive matches PostgreSQL": true,
+    "baseline slot count": true,
+    "confirmed detach made the complete transaction reclaimable": true,
+    "conflict_preflights": true,
+    "expired attach was explicitly refused without destination or file effects": true,
+    "one_live_generation": true,
+    "paused archive retained its unconsumed transaction": true,
+    "terminal slot count": true,
+    "timed Docker isolation": true
+  },
+  "hardware": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 45575364608,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      2.62744140625,
+      3.0810546875,
+      3.4140625
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "local_bytes": {
+    "ClickHouse history in active parts": 18742749,
+    "PostgreSQL orders relation": 18743296,
+    "recovery SQLite files": 30026392,
+    "recovery archive files": 13007756,
+    "recovery retained journal payload": 6916,
+    "shared SQLite files": 84669376,
+    "shared archive files": 24354097,
+    "shared retained journal payload": 6949
+  },
+  "operator_steps": [
+    "M5_ARCHIVE_PAUSED",
+    "M5_ARCHIVE_DETACHED"
+  ],
+  "result": "pass",
+  "retention": {
+    "after": {
+      "first_seq": 3468,
+      "payload_bytes": 3474,
+      "removed_transactions": 38,
+      "rows": 6
+    },
+    "after_payload_bytes": 3474,
+    "archive_paused_checkpoint": 3466,
+    "before": {
+      "first_seq": 4,
+      "payload_bytes": 5233875,
+      "removed_transactions": 3,
+      "rows": 3464
+    },
+    "before_payload_bytes": 4699,
+    "pinned_transaction_events": 1,
+    "refusal_code": "M5_ARCHIVE_REPLAY_WINDOW_EXPIRED",
+    "refusal_side_effects": false,
+    "transaction_state_after_gc": "gc_removed",
+    "while_pinned": {
+      "first_seq": 3467,
+      "payload_bytes": 4699,
+      "removed_transactions": 37,
+      "rows": 7
+    },
+    "window_ms": 30000,
+    "workload_boundary": 3467
+  },
+  "scale_reason": "The measured baseline and archive footprint left room for a larger common workload. The outage and expiry cases add their own fixed wait.",
+  "scenario": "S4",
+  "scope": {
+    "capture_epoch": 1,
+    "generation": 1,
+    "logical_table_id": "6947a13c8c178432439473659720668997d3158ddd3fa2536d806ab5c4ce6f64"
+  },
+  "sizing_probe": {
+    "archive_bytes": 959668,
+    "baseline_delivery_s": 1.208051,
+    "bootstrap_s": 0.65905,
+    "full_fixture_s": 13.120796,
+    "linear_baseline_estimate_s": 78.609952,
+    "seed_rows": 128
+  },
+  "source": {
+    "Baseline": {
+      "decoded_bytes": 506,
+      "decoded_transactions": 3,
+      "max_retained_wal_bytes": 56,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/2768020",
+          "restart_lsn": "0/2768020",
+          "retained_wal_bytes": 56,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 506,
+          "total_txns": 3
+        }
+      ]
+    },
+    "Final": {
+      "decoded_bytes": 653882,
+      "decoded_transactions": 72,
+      "max_retained_wal_bytes": 21568,
+      "slot_count": 2,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/2981D60",
+          "restart_lsn": "0/297C920",
+          "retained_wal_bytes": 21568,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 643932,
+          "total_txns": 58
+        },
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/2981D60",
+          "restart_lsn": "0/297C920",
+          "retained_wal_bytes": 21568,
+          "slot_name": "boring_slot_recovery",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 9950,
+          "total_txns": 14
+        }
+      ]
+    },
+    "Terminal workload": {
+      "decoded_bytes": 632892,
+      "decoded_transactions": 37,
+      "max_retained_wal_bytes": 1647744,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/28FA688",
+          "restart_lsn": "0/2768208",
+          "retained_wal_bytes": 1647744,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 632892,
+          "total_txns": 37
+        }
+      ]
+    }
+  },
+  "stage": "complete",
+  "storage": {
+    "postgres_seed": {
+      "bytes": 17465344,
+      "items_width": 3072,
+      "rows": 4096,
+      "toast_heap_bytes": 16777216
+    }
+  },
+  "timings": {
+    "Fixture wall time": 112.037359,
+    "Fresh recovery archive baseline delivery": 8.835027,
+    "Fresh recovery bootstrap": 5.294028,
+    "Mutation delivery after terminal commit archive": 0.646406,
+    "Mutation delivery after terminal commit clickhouse": 0.70072,
+    "Primary archive baseline delivery": 9.044463,
+    "Primary bootstrap": 5.246116,
+    "Primary clickhouse baseline delivery": 7.9709,
+    "Recovery through new archive baseline": 14.295799
+  },
+  "workload": {
+    "backfill_budget_bytes": 4294967296,
+    "connector_state_budget_bytes": 12884901888,
+    "items_width": 3072,
+    "max_rows_per_transaction": 128,
+    "outage_s": 20,
+    "requested_seed_rows": 4096,
+    "schedule_ms": 750,
+    "seed": "workload-v4-orders",
+    "segment_bytes": 1048576,
+    "transactions": [
+      {
+        "capture_after_commit_s": 0.286122,
+        "end_lsn": "0000000002770968",
+        "event_count": 128,
+        "first_seq": 7,
+        "label": "workload paid 1",
+        "last_seq": 134,
+        "source_commit_s": 0.085095
+      },
+      {
+        "capture_after_commit_s": 0.292975,
+        "end_lsn": "0000000002777CA0",
+        "event_count": 128,
+        "first_seq": 135,
+        "label": "workload paid 129",
+        "last_seq": 262,
+        "source_commit_s": 0.080694
+      },
+      {
+        "capture_after_commit_s": 0.294006,
+        "end_lsn": "000000000277EA80",
+        "event_count": 128,
+        "first_seq": 263,
+        "label": "workload paid 257",
+        "last_seq": 390,
+        "source_commit_s": 0.075512
+      },
+      {
+        "capture_after_commit_s": 0.277729,
+        "end_lsn": "0000000002786600",
+        "event_count": 128,
+        "first_seq": 391,
+        "label": "workload paid 385",
+        "last_seq": 518,
+        "source_commit_s": 0.07461
+      },
+      {
+        "capture_after_commit_s": 0.324046,
+        "end_lsn": "000000000278D970",
+        "event_count": 128,
+        "first_seq": 520,
+        "label": "workload paid 513",
+        "last_seq": 647,
+        "source_commit_s": 0.085984
+      },
+      {
+        "capture_after_commit_s": 0.313374,
+        "end_lsn": "0000000002795278",
+        "event_count": 128,
+        "first_seq": 648,
+        "label": "workload paid 641",
+        "last_seq": 775,
+        "source_commit_s": 0.079494
+      },
+      {
+        "capture_after_commit_s": 0.344678,
+        "end_lsn": "000000000279D570",
+        "event_count": 128,
+        "first_seq": 776,
+        "label": "workload paid 769",
+        "last_seq": 903,
+        "source_commit_s": 0.080274
+      },
+      {
+        "capture_after_commit_s": 0.305774,
+        "end_lsn": "00000000027A43D8",
+        "event_count": 128,
+        "first_seq": 904,
+        "label": "workload paid 897",
+        "last_seq": 1031,
+        "source_commit_s": 0.075484
+      },
+      {
+        "capture_after_commit_s": 0.283594,
+        "end_lsn": "00000000027AC0A8",
+        "event_count": 128,
+        "first_seq": 1032,
+        "label": "workload shipped 1",
+        "last_seq": 1159,
+        "source_commit_s": 0.08013
+      },
+      {
+        "capture_after_commit_s": 0.342207,
+        "end_lsn": "00000000027B28D8",
+        "event_count": 128,
+        "first_seq": 1160,
+        "label": "workload shipped 129",
+        "last_seq": 1287,
+        "source_commit_s": 0.081009
+      },
+      {
+        "capture_after_commit_s": 0.304761,
+        "end_lsn": "00000000027B88E8",
+        "event_count": 128,
+        "first_seq": 1288,
+        "label": "workload shipped 257",
+        "last_seq": 1415,
+        "source_commit_s": 0.087975
+      },
+      {
+        "capture_after_commit_s": 0.297721,
+        "end_lsn": "00000000027BF4A0",
+        "event_count": 128,
+        "first_seq": 1416,
+        "label": "workload shipped 385",
+        "last_seq": 1543,
+        "source_commit_s": 0.080642
+      },
+      {
+        "capture_after_commit_s": 0.306769,
+        "end_lsn": "00000000027C6590",
+        "event_count": 128,
+        "first_seq": 1544,
+        "label": "workload shipped 513",
+        "last_seq": 1671,
+        "source_commit_s": 0.080047
+      },
+      {
+        "capture_after_commit_s": 0.351011,
+        "end_lsn": "00000000027CDD80",
+        "event_count": 128,
+        "first_seq": 1672,
+        "label": "workload shipped 641",
+        "last_seq": 1799,
+        "source_commit_s": 0.085428
+      },
+      {
+        "capture_after_commit_s": 0.335888,
+        "end_lsn": "00000000027D4C40",
+        "event_count": 128,
+        "first_seq": 1800,
+        "label": "workload shipped 769",
+        "last_seq": 1927,
+        "source_commit_s": 0.086009
+      },
+      {
+        "capture_after_commit_s": 0.372331,
+        "end_lsn": "00000000027DB350",
+        "event_count": 128,
+        "first_seq": 1928,
+        "label": "workload shipped 897",
+        "last_seq": 2055,
+        "source_commit_s": 0.100435
+      },
+      {
+        "capture_after_commit_s": 0.347135,
+        "end_lsn": "00000000027E30B8",
+        "event_count": 128,
+        "first_seq": 2057,
+        "label": "workload delivered 1",
+        "last_seq": 2184,
+        "source_commit_s": 0.103041
+      },
+      {
+        "capture_after_commit_s": 0.367885,
+        "end_lsn": "00000000027E9370",
+        "event_count": 128,
+        "first_seq": 2185,
+        "label": "workload delivered 129",
+        "last_seq": 2312,
+        "source_commit_s": 0.095659
+      },
+      {
+        "capture_after_commit_s": 0.280227,
+        "end_lsn": "00000000027EFCC0",
+        "event_count": 128,
+        "first_seq": 2313,
+        "label": "workload delivered 257",
+        "last_seq": 2440,
+        "source_commit_s": 0.070957
+      },
+      {
+        "capture_after_commit_s": 0.313465,
+        "end_lsn": "00000000027F6978",
+        "event_count": 128,
+        "first_seq": 2441,
+        "label": "workload delivered 385",
+        "last_seq": 2568,
+        "source_commit_s": 0.095997
+      },
+      {
+        "capture_after_commit_s": 0.245146,
+        "end_lsn": "00000000027FDEE8",
+        "event_count": 128,
+        "first_seq": 2569,
+        "label": "workload delivered 513",
+        "last_seq": 2696,
+        "source_commit_s": 0.074768
+      },
+      {
+        "capture_after_commit_s": 0.299838,
+        "end_lsn": "0000000002805A88",
+        "event_count": 128,
+        "first_seq": 2697,
+        "label": "workload delivered 641",
+        "last_seq": 2824,
+        "source_commit_s": 0.07414
+      },
+      {
+        "capture_after_commit_s": 0.275451,
+        "end_lsn": "000000000280CBC8",
+        "event_count": 128,
+        "first_seq": 2825,
+        "label": "workload delivered 769",
+        "last_seq": 2952,
+        "source_commit_s": 0.107828
+      },
+      {
+        "capture_after_commit_s": 0.345278,
+        "end_lsn": "00000000028136D0",
+        "event_count": 128,
+        "first_seq": 2953,
+        "label": "workload delivered 897",
+        "last_seq": 3080,
+        "source_commit_s": 0.075719
+      },
+      {
+        "capture_after_commit_s": 0.401761,
+        "end_lsn": "0000000002886850",
+        "event_count": 128,
+        "first_seq": 3081,
+        "label": "workload edit items",
+        "last_seq": 3208,
+        "source_commit_s": 0.142339
+      },
+      {
+        "capture_after_commit_s": 0.364861,
+        "end_lsn": "000000000288C4C8",
+        "event_count": 128,
+        "first_seq": 3209,
+        "label": "workload delete",
+        "last_seq": 3336,
+        "source_commit_s": 0.080012
+      },
+      {
+        "capture_after_commit_s": 0.426605,
+        "end_lsn": "00000000028FA518",
+        "event_count": 128,
+        "first_seq": 3337,
+        "label": "workload insert",
+        "last_seq": 3464,
+        "source_commit_s": 0.114928
+      },
+      {
+        "capture_after_commit_s": 0.035184,
+        "end_lsn": "00000000028FA5F8",
+        "event_count": 1,
+        "first_seq": 3465,
+        "label": "workload terminal",
+        "last_seq": 3465,
+        "source_commit_s": 0.097246
+      },
+      {
+        "capture_after_commit_s": 0.033605,
+        "end_lsn": "00000000028FA768",
+        "event_count": 1,
+        "first_seq": 3467,
+        "label": "expired archive mutation",
+        "last_seq": 3467,
+        "source_commit_s": 0.092068
+      }
+    ],
+    "window_ms": 30000
+  },
+  "workload_decoding": {
+    "decoded_bytes": 632386,
+    "decoded_transactions": 34
+  }
+}
