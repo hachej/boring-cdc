@@ -3027,25 +3027,31 @@ pub async fn run_loaded_config(
     } else {
         (writer, None, None)
     };
-    let anchored = if bootstrap || !public.delivery.includes_clickhouse() {
+    let anchored_clickhouse = if bootstrap || !public.delivery.includes_clickhouse() {
         None
     } else {
         writer
             .connection()
-            .query_row(
-                "SELECT a.anchor_id FROM bootstrap_anchors a JOIN destinations d
-               ON d.capture_epoch=a.capture_epoch AND d.generation=a.generation
-             WHERE a.capture_epoch=?1 AND d.destination_id='clickhouse' AND d.kind='clickhouse'
+            .prepare(
+                "SELECT d.destination_id,a.anchor_id FROM bootstrap_anchors a
+               JOIN backfill_generations g ON g.generation_id=a.generation_id
+               JOIN backfill_runs r ON r.run_id=g.run_id
+               JOIN destinations d ON d.destination_id=r.destination_id
+                 AND d.capture_epoch=a.capture_epoch AND d.generation=a.generation
+             WHERE a.capture_epoch=?1 AND d.kind='clickhouse'
                AND d.configuration_fingerprint=?2
                AND a.state='complete'
                AND (a.start_seq=0 OR a.lower_stitch_lsn=a.snapshot_boundary_lsn)",
+            )
+            .map_err(|_| CaptureFailure::at("destination", "M5_BASELINE_STORE_FAILED"))?
+            .query_one(
                 rusqlite::params![capture_epoch, config.fingerprints().destination],
-                |row| row.get::<_, String>(0),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
             .optional()
             .map_err(|_| CaptureFailure::at("destination", "M5_BASELINE_STORE_FAILED"))?
     };
-    let recovered_relation = anchored.and_then(|anchor| {
+    let recovered_relation = anchored_clickhouse.as_ref().and_then(|(_, anchor)| {
         let table = &public.tables.first()?.source_relation;
         let contracts = crate::article1_capture::preflight_idle_capture(&capture_config).ok()?;
         let relation = contracts.into_values().find(|contract| {
@@ -3239,7 +3245,9 @@ pub async fn run_loaded_config(
             journal_path: journal_path.clone(),
             capture_epoch: capture_epoch.clone(),
             run_id: startup_run_id.clone(),
-            destination_id: "clickhouse".into(),
+            destination_id: anchored_clickhouse
+                .map(|(id, _)| id)
+                .unwrap_or_else(|| "clickhouse".into()),
             destination_fingerprint: config.fingerprints().destination.clone(),
             public_endpoint: public.clickhouse.endpoint.clone(),
             runtime_dsn: config.clickhouse_runtime_dsn().unwrap_or("").to_owned(),
