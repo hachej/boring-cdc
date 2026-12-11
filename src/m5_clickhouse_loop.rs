@@ -71,6 +71,7 @@ pub struct PumpStart {
     pub journal_path: PathBuf,
     pub capture_epoch: String,
     pub run_id: String,
+    pub destination_id: String,
     pub destination_fingerprint: String,
     pub public_endpoint: String,
     pub runtime_dsn: String,
@@ -191,6 +192,7 @@ impl ClickHousePump {
             journal_path,
             capture_epoch,
             run_id,
+            destination_id,
             destination_fingerprint,
             public_endpoint,
             runtime_dsn,
@@ -206,8 +208,8 @@ impl ClickHousePump {
                 owner
                     .connection()
                     .query_row(
-                        "SELECT d.destination_id,d.generation,a.anchor_id FROM destinations d JOIN bootstrap_anchors a ON a.capture_epoch=d.capture_epoch AND a.generation=d.generation AND a.state='complete' WHERE d.kind='clickhouse' AND d.capture_epoch=?1 AND d.configuration_fingerprint=?2 LIMIT 1",
-                        rusqlite::params![epoch, fingerprint],
+                        "SELECT d.destination_id,d.generation,a.anchor_id FROM destinations d JOIN bootstrap_anchors a ON a.capture_epoch=d.capture_epoch AND a.generation=d.generation AND a.state='complete' WHERE d.destination_id=?1 AND d.kind='clickhouse' AND d.capture_epoch=?2 AND d.configuration_fingerprint=?3",
+                        rusqlite::params![destination_id, epoch, fingerprint],
                         |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?, row.get::<_, String>(2)?)),
                     )
                     .optional()
@@ -252,7 +254,7 @@ impl ClickHousePump {
             return Err("M5_SNAPSHOT_RELATION_UNAVAILABLE");
         }
         let identity = LeaseIdentity {
-            lease_id: format!("{run_id}:clickhouse:{generation}"),
+            lease_id: format!("{run_id}:{destination_id}:{generation}"),
             destination_id,
             capture_epoch,
             anchor_id: Some(anchor_id.clone()),

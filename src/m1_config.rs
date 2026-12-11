@@ -25,10 +25,31 @@ pub struct Bytes(pub u64);
 #[serde(transparent)]
 pub struct Milliseconds(pub u64);
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeliveryMode {
+    #[default]
+    ClickHouse,
+    Fanout,
+    Archive,
+}
+
+impl DeliveryMode {
+    pub fn includes_clickhouse(self) -> bool {
+        self != Self::Archive
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     schema_version: u32,
+    #[serde(default)]
+    delivery: DeliveryMode,
     source: RawSource,
     tables: Vec<Table>,
     storage: Storage,
@@ -396,6 +417,8 @@ pub struct ClickHouseConfig {
 #[serde(deny_unknown_fields)]
 pub struct PublicConfig {
     pub schema_version: u32,
+    #[serde(skip_serializing_if = "DeliveryMode::is_default")]
+    pub delivery: DeliveryMode,
     pub source: SourceConfig,
     pub tables: Vec<Table>,
     pub storage: Storage,
@@ -615,15 +638,16 @@ pub fn load_str_for(
                 )
             })
             .transpose()?,
-        clickhouse_runtime: matches!(purpose, LoadPurpose::Check | LoadPurpose::Run)
-            .then(|| {
-                resolve_secret(
-                    env,
-                    &raw.clickhouse.runtime_dsn_env,
-                    "clickhouse.runtime_dsn_env",
-                )
-            })
-            .transpose()?,
+        clickhouse_runtime: (raw.delivery.includes_clickhouse()
+            && matches!(purpose, LoadPurpose::Check | LoadPurpose::Run))
+        .then(|| {
+            resolve_secret(
+                env,
+                &raw.clickhouse.runtime_dsn_env,
+                "clickhouse.runtime_dsn_env",
+            )
+        })
+        .transpose()?,
         clickhouse_maintenance: matches!(purpose, LoadPurpose::ClickHouseMaintenance)
             .then(|| {
                 resolve_secret(
@@ -1067,7 +1091,10 @@ fn validate(raw: &mut RawConfig) -> Result<(), ConfigError> {
     {
         return err("CONFIG_UNSUPPORTED_ARCHIVE_POLICY", "archive");
     }
-    if raw.archive.formats != BTreeSet::from(["jsonl".into(), "parquet".into()])
+    let jsonl_only = raw.archive.formats == BTreeSet::from(["jsonl".into()]);
+    let staged_formats = raw.delivery == DeliveryMode::ClickHouse
+        && raw.archive.formats == BTreeSet::from(["jsonl".into(), "parquet".into()]);
+    if !(jsonl_only || staged_formats)
         || raw.archive.ready_marker != "SEGMENT_READY"
         || raw.archive.path_encoding != "opaque_ascii"
         || raw.archive.filesystem_policy != "descriptor_relative_no_follow_exclusive"
@@ -1224,6 +1251,7 @@ fn err<T>(code: &'static str, field: &'static str) -> Result<T, ConfigError> {
 fn into_public(raw: RawConfig) -> PublicConfig {
     PublicConfig {
         schema_version: raw.schema_version,
+        delivery: raw.delivery,
         source: SourceConfig {
             publication: raw.source.publication,
             slot: raw.source.slot,
@@ -1354,6 +1382,61 @@ pub mod tests {
 
     fn fixture() -> String {
         include_str!("../tests/fixtures/m1_config/representative.toml").into()
+    }
+
+    #[test]
+    fn delivery_mode_keeps_existing_clickhouse_config_compatible() {
+        let legacy = load_str(&fixture(), &env()).unwrap();
+        let explicit = load_str(
+            &fixture().replace(
+                "schema_version = 1",
+                "schema_version = 1\ndelivery = \"clickhouse\"",
+            ),
+            &env(),
+        )
+        .unwrap();
+        assert_eq!(legacy.public().delivery, DeliveryMode::ClickHouse);
+        assert_eq!(legacy.fingerprints(), explicit.fingerprints());
+        assert!(
+            serde_json::to_value(legacy.public())
+                .unwrap()
+                .get("delivery")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn delivery_modes_require_secrets_only_for_enabled_sinks() {
+        let mut no_clickhouse = env();
+        no_clickhouse.0.remove("CH_RUNTIME");
+        let jsonl = fixture().replace(
+            "formats = [\"jsonl\", \"parquet\"]",
+            "formats = [\"jsonl\"]",
+        );
+        let configured = |mode: &str| {
+            jsonl.replace(
+                "schema_version = 1",
+                &format!("schema_version = 1\ndelivery = \"{mode}\""),
+            )
+        };
+        let archive = load_str(&configured("archive"), &no_clickhouse).unwrap();
+        assert_eq!(archive.public().delivery, DeliveryMode::Archive);
+        assert!(archive.clickhouse_runtime_dsn().is_none());
+        let fanout = load_str(&configured("fanout"), &env()).unwrap();
+        assert_eq!(fanout.public().delivery, DeliveryMode::Fanout);
+        assert!(fanout.clickhouse_runtime_dsn().is_some());
+        for mode in ["clickhouse", "fanout"] {
+            let error = load_str(&configured(mode), &no_clickhouse).unwrap_err();
+            assert_eq!(error.field, "clickhouse.runtime_dsn_env");
+        }
+        let unsupported = configured("fanout").replace(
+            "formats = [\"jsonl\"]",
+            "formats = [\"jsonl\", \"parquet\"]",
+        );
+        assert_eq!(
+            load_str(&unsupported, &env()).unwrap_err().code,
+            "CONFIG_UNSUPPORTED_ARCHIVE_POLICY"
+        );
     }
 
     #[test]
