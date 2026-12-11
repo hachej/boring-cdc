@@ -348,12 +348,12 @@ fn visit_receipts(
                 end_seq: last,
                 writer_configuration_hash: profile.fingerprint.clone(),
             };
-            if let Some(selection_digest) = receipt.selection_digest {
-                if selection_digest != sha256(&serde_json::to_vec(&intent)?) {
-                    return Err(ArchiveError::Blocked(
-                        "archive intent selection digest mismatch",
-                    ));
-                }
+            if let Some(selection_digest) = receipt.selection_digest
+                && selection_digest != sha256(&serde_json::to_vec(&intent)?)
+            {
+                return Err(ArchiveError::Blocked(
+                    "archive intent selection digest mismatch",
+                ));
             }
             files.visit(
                 &intent,

@@ -377,6 +377,15 @@ fn dry_run(
     })
 }
 
+struct SavedRequest {
+    nonce: String,
+    payload: Vec<u8>,
+    expires: String,
+    state: String,
+    digest: String,
+    result: Option<Vec<u8>>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn apply(
     owner: &mut WriterConnection,
@@ -389,13 +398,20 @@ fn apply(
     now: u64,
 ) -> Result<OperatorWireResponse, JournalError> {
     let invalid = || JournalError::Conflict("M5_ARCHIVE_CONFIRMATION_INVALID");
-    let row: Option<(String, Vec<u8>, String, String, String, Option<Vec<u8>>)> = owner.connection().query_row(
+    let row = owner.connection().query_row(
         "SELECT dry_run_nonce,canonical_payload,expires_at,state,payload_digest,result FROM operator_command_requests
          WHERE request_id=?1 AND run_id=?2 AND plan_digest=?3 AND peer_identity=?4 AND immutable_intent_id=?5",
         params![request_id,run_id,plan_digest,format!("uid:{}",unsafe {libc::geteuid()}),format!("archive:{request_id}")],
-        |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)),
+        |r| Ok(SavedRequest {nonce:r.get(0)?,payload:r.get(1)?,expires:r.get(2)?,state:r.get(3)?,digest:r.get(4)?,result:r.get(5)?}),
     ).optional()?;
-    let (nonce, payload, expires, state, stored_digest, saved_result) = row.ok_or_else(invalid)?;
+    let SavedRequest {
+        nonce,
+        payload,
+        expires,
+        state,
+        digest: stored_digest,
+        result: saved_result,
+    } = row.ok_or_else(invalid)?;
     let target: Target = serde_json::from_slice(&payload).map_err(|_| invalid())?;
     if digest(&payload) != payload_digest
         || stored_digest != payload_digest

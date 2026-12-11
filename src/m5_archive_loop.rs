@@ -80,6 +80,19 @@ pub(crate) struct ArchiveColumn {
     pub(crate) oid: u32,
 }
 
+struct AnchorRecord {
+    anchor: String,
+    generation: u64,
+    snapshot_generation: String,
+    start: u64,
+    snapshot_last: u64,
+    lsn: String,
+    fence: u64,
+    expires: String,
+    bootstrap_intent: String,
+    proof_schemas: String,
+}
+
 impl ArchiveProfile {
     pub fn from_config(config: &LoadedConfig) -> Option<Self> {
         let public = config.public();
@@ -129,7 +142,7 @@ impl ArchiveProfile {
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
-        let row: Option<(String, u64, String, u64, u64, String, u64, String, String, String)> =
+        let row =
             db.query_row(
                 "SELECT a.anchor_id,a.generation,a.generation_id,a.start_seq,a.snapshot_complete_seq,
                         a.snapshot_boundary_lsn,a.post_copy_fence_seq,a.expires_at,a.bootstrap_intent_id,
@@ -140,9 +153,13 @@ impl ArchiveProfile {
                    AND (?3 IS NULL OR a.anchor_id=?3)
                  ORDER BY a.generation DESC LIMIT 1",
                 params![epoch, self.table_set, anchor],
-                |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?)),
+                |r| Ok(AnchorRecord {
+                    anchor:r.get(0)?,generation:r.get(1)?,snapshot_generation:r.get(2)?,
+                    start:r.get(3)?,snapshot_last:r.get(4)?,lsn:r.get(5)?,fence:r.get(6)?,
+                    expires:r.get(7)?,bootstrap_intent:r.get(8)?,proof_schemas:r.get(9)?,
+                }),
             ).optional()?;
-        let (
+        let AnchorRecord {
             anchor,
             generation,
             snapshot_generation,
@@ -153,7 +170,7 @@ impl ArchiveProfile {
             expires,
             bootstrap_intent,
             proof_schemas,
-        ) = row.ok_or(JournalError::Unavailable("M5_ARCHIVE_ANCHOR_UNAVAILABLE"))?;
+        } = row.ok_or(JournalError::Unavailable("M5_ARCHIVE_ANCHOR_UNAVAILABLE"))?;
         if expires
             .strip_prefix("unix-ms:")
             .and_then(|ms| ms.parse::<u64>().ok())
