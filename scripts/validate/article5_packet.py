@@ -88,12 +88,16 @@ def render(obs):
                        [(phase, s["elapsed_s"], s["head"], s["clickhouse"], s["archive"],
                          s["clickhouse_lag"], s["archive_lag"], s["restart_lsn"], s["retained_wal_bytes"], s["journal_bytes"])
                         for phase, samples in obs["outage_samples"].items() for s in samples])
+    if obs.get("operator_steps"):
+        lines += ["## Observed operator steps", "", *(f"- {step}" for step in obs["operator_steps"]), ""]
     if obs["result"] == "fail":
-        lines += [f"The run stopped at the {obs['stage']} stage. See observation.json for the failure.", ""]
+        lines += [f"The run stopped at the {obs['stage']} stage.", ""]
+        if obs.get("failure"):
+            lines += [" ".join(obs["failure"]["detail"].split()), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
-def validate(root, secrets=()):
+def validate(root, secrets=(), *, check_readme=True):
     paths = inventory(root)
     require({"README.md", "manifest.json", "observation.json", "queries.sql"} <= paths.keys(),
             "missing required packet files")
@@ -107,15 +111,31 @@ def validate(root, secrets=()):
     require((obs["result"] == "pass") == (obs["exit_code"] == 0), "invalid packet exit code")
     if obs["result"] == "pass":
         require(obs["gates"] and all(v is True for v in obs["gates"].values()), "one or more run gates failed")
-    require(paths["README.md"].read_bytes() == render(obs).encode(), "README differs from the observed fields")
+    if check_readme:
+        require(paths["README.md"].read_bytes() == render(obs).encode(), "README differs from the observed fields")
     return obs
+
+
+def refresh_readme(root):
+    obs = validate(root, check_readme=False)
+    rendered = render(obs).encode()
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["files"]["README.md"] = hashlib.sha256(rendered).hexdigest()
+    manifest["readme_renderer_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    (root / "README.md").write_bytes(rendered)
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh-readme", action="store_true", help="render the README from unchanged observations")
     parser.add_argument("packets", type=Path, nargs="+")
-    for root in parser.parse_args().packets:
+    args = parser.parse_args()
+    for root in args.packets:
         try:
+            if args.refresh_readme:
+                refresh_readme(root)
             obs = validate(root)
         except (OSError, ValueError, TypeError, KeyError) as error:
             parser.exit(1, f"Invalid Article 5 packet {root}: {error}\n")
