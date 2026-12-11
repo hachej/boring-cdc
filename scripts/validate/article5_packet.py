@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Verify Article 5 packet inventory, redaction, and README attribution."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+from article4_packet import inventory, require, scan
+
+
+SCENARIOS = {
+    "S1": "Baseline fan-out",
+    "S2": "Independent destination outages",
+    "S3": "Late archive attachment",
+    "S4": "Expired replay and recovery",
+    "control": "Independent captures control",
+}
+
+
+def table(heading, fields, rows):
+    return [heading, "", "| " + " | ".join(fields) + " |",
+            "| " + " | ".join(["---"] * len(fields)) + " |",
+            *("| " + " | ".join("—" if value is None else str(value) for value in row) + " |"
+              for row in rows), ""]
+
+
+def render(obs):
+    lines = [f"# {SCENARIOS[obs['scenario']]}", "", f"Run result **{obs['result']}**.", ""]
+    if "storage" in obs and "postgres_seed" in obs["storage"]:
+        seed = obs["storage"]["postgres_seed"]
+        lines += [f"PostgreSQL seeded {seed['rows']} orders with {seed['items_width']}-byte items.", ""]
+    if obs.get("scale_reason"):
+        lines += [obs["scale_reason"], ""]
+    if obs.get("scope"):
+        lines += ["The fixture supplied the ClickHouse generation selector. Archive publication and "
+                  "its checkpoints came from the connector.", ""]
+    if obs["scenario"] == "control":
+        lines += ["Both instances ran Boring CDC with separate PostgreSQL slots and separate journals. "
+                  "The slots share the PostgreSQL WAL files, so the maximum retained-WAL distance "
+                  "describes the combined span.", ""]
+    if obs.get("retention"):
+        r = obs["retention"]
+        lines += [f"The replay window was {r['window_ms']} ms. The paused archive kept its journal "
+                  f"pin until confirmed detach. Retained payload changed from {r['before_payload_bytes']} "
+                  f"bytes to {r['after_payload_bytes']} bytes across GC. The attach was refused with "
+                  f"code {r['refusal_code']}. Recovery used a fresh state, logical slot and archive root.", ""]
+    if obs.get("late_attach"):
+        a = obs["late_attach"]
+        lines += [f"Snapshot-query calls were {a['queries_before']} before attachment and "
+                  f"{a['queries_after']} after catch-up. The slot, capture epoch, and stored bootstrap "
+                  "proof remained the same.", ""]
+    if obs.get("timings"):
+        lines += table("## Time", ("Phase", "Seconds"), obs["timings"].items())
+    if obs.get("correctness"):
+        lines += table("## Correctness", ("Read", "Rows", "Missing keys", "Extra keys", "Wrong rows", "Duplicates"),
+                       [(name, *(found[key] for key in ("rows", "missing", "extra", "wrong", "duplicates")))
+                        for name, found in obs["correctness"].items()])
+    if obs.get("source"):
+        lines += table("## Source", ("Phase", "Logical slots", "Maximum retained WAL bytes",
+                                     "Decoded transactions", "Decoded bytes"),
+                       [(phase, v["slot_count"], v["max_retained_wal_bytes"],
+                         v.get("decoded_transactions"), v.get("decoded_bytes"))
+                        for phase, v in obs["source"].items()])
+    if obs.get("local_bytes"):
+        lines += table("## Local bytes", ("Measurement", "Bytes"), obs["local_bytes"].items())
+    if obs.get("outage_samples"):
+        lines += table("## Checkpoints during outages",
+                       ("Outage", "Seconds", "Head", "ClickHouse checkpoint", "Archive checkpoint",
+                        "ClickHouse lag", "Archive lag", "Slot restart LSN", "Retained WAL bytes", "Journal bytes"),
+                       [(phase, s["elapsed_s"], s["head"], s["clickhouse"], s["archive"],
+                         s["clickhouse_lag"], s["archive_lag"], s["restart_lsn"], s["retained_wal_bytes"], s["journal_bytes"])
+                        for phase, samples in obs["outage_samples"].items() for s in samples])
+    if obs["result"] == "fail":
+        lines += [f"The run stopped at the {obs['stage']} stage. See observation.json for the failure.", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def validate(root, secrets=()):
+    paths = inventory(root)
+    require({"README.md", "manifest.json", "observation.json", "queries.sql"} <= paths.keys(),
+            "missing required packet files")
+    scan(paths, secrets)
+    manifest = json.loads(paths.pop("manifest.json").read_text())
+    actual = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in paths.items()}
+    require(manifest["files"] == actual, "packet inventory or digest mismatch")
+    obs = json.loads(paths["observation.json"].read_text())
+    require(obs["scenario"] in SCENARIOS, "unknown scenario")
+    require(obs["result"] in {"pass", "fail"}, "invalid packet result")
+    require((obs["result"] == "pass") == (obs["exit_code"] == 0), "invalid packet exit code")
+    if obs["result"] == "pass":
+        require(obs["gates"] and all(v is True for v in obs["gates"].values()), "one or more run gates failed")
+    require(paths["README.md"].read_bytes() == render(obs).encode(), "README differs from the observed fields")
+    return obs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", type=Path, nargs="+")
+    for root in parser.parse_args().packets:
+        try:
+            obs = validate(root)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            parser.exit(1, f"Invalid Article 5 packet {root}: {error}\n")
+        print(f"Article 5 packet verified ({obs['result']} run): {root}")
+
+
+if __name__ == "__main__":
+    main()
