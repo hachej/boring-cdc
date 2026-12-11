@@ -4,9 +4,11 @@
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
-from article4_packet import inventory, require, scan
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.validate.article4_packet import inventory, require, scan  # noqa: E402
 
 
 SCENARIOS = {
@@ -32,6 +34,11 @@ def render(obs):
         lines += [f"PostgreSQL seeded {seed['rows']} orders with {seed['items_width']}-byte items.", ""]
     if obs.get("scale_reason"):
         lines += [obs["scale_reason"], ""]
+    if obs.get("sizing_probe"):
+        probe = obs["sizing_probe"]
+        lines += [f"The sizing probe used {probe['seed_rows']} orders. Bootstrap took {probe['bootstrap_s']} seconds "
+                  f"and the slower baseline delivery took {probe['baseline_delivery_s']} seconds. "
+                  f"Its fixture took {probe['full_fixture_s']} seconds and wrote {probe['archive_bytes']} archive bytes.", ""]
     if obs.get("scope"):
         lines += ["The fixture supplied the ClickHouse generation selector. Archive publication and "
                   "its checkpoints came from the connector.", ""]
@@ -62,6 +69,14 @@ def render(obs):
                        [(phase, v["slot_count"], v["max_retained_wal_bytes"],
                          v.get("decoded_transactions"), v.get("decoded_bytes"))
                         for phase, v in obs["source"].items()])
+    if obs.get("workload_decoding"):
+        decoding = obs["workload_decoding"]
+        lines += [f"Across all slots, the workload interval added {decoding['decoded_transactions']} decoded "
+                  f"transactions and {decoding['decoded_bytes']} decoded bytes in PostgreSQL's slot counters.", ""]
+    if obs.get("clickhouse_history"):
+        lines += table("## ClickHouse physical history", ("Read", "Rows", "Unique events", "Duplicate events"),
+                       [(name, value["physical_rows"], value["unique_events"], value["duplicate_events"])
+                        for name, value in obs["clickhouse_history"].items()])
     if obs.get("local_bytes"):
         lines += table("## Local bytes", ("Measurement", "Bytes"), obs["local_bytes"].items())
     if obs.get("outage_samples"):

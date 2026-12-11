@@ -149,6 +149,10 @@ FROM destination_checkpoints c WHERE destination_id=?
         with self.read_journal() as db:
             head, = db.execute("SELECT coalesce(durable_journal_seq,0) FROM source_state").fetchone()
             point.update(dict(db.execute("SELECT destination_id,journal_seq FROM destination_checkpoints")))
+            failures = [dict(row) for row in db.execute("""
+                SELECT d.destination_id,f.failure_class,f.attempt,f.armed
+                FROM destinations d JOIN processing_failures f ON f.failure_id=d.current_failure_id
+            """)]
         source = self.measure_source()
         slot, = [row for row in source["slots"] if row["slot_name"] == self.slot]
         return {
@@ -157,6 +161,7 @@ FROM destination_checkpoints c WHERE destination_id=?
             **{f"{name}_lag": head - point.get(name, 0) for name in ("clickhouse", "archive")},
             "restart_lsn": slot["restart_lsn"], "retained_wal_bytes": slot["retained_wal_bytes"],
             "journal_bytes": self.journal_bytes(),
+            "destination_failures": failures,
         }
 
     def journal_bytes(self):
@@ -174,5 +179,7 @@ FROM destination_checkpoints c WHERE destination_id=?
         with self.read_journal() as db:
             tables = ("bootstrap_intents", "bootstrap_imports", "bootstrap_anchors", "m3_snapshot_events")
             counts = {name: db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in tables}
+            epoch, slot = db.execute("SELECT capture_epoch,slot_name FROM source_state").fetchone()
         return {"counts": counts, "source_query_stats": json.loads(self.pg(SNAPSHOT_COUNTER_SQL)),
+                "capture_epoch": epoch, "capture_slot": slot,
                 "slots": [row["slot_name"] for row in self.measure_source()["slots"]]}

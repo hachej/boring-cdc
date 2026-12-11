@@ -1,0 +1,217 @@
+{
+  "conflicts": {
+    "event_identity_conflicts": 0,
+    "selector_conflicts": 0
+  },
+  "connector_logs": {
+    "shared": {
+      "archive_delivery_failures": 0,
+      "codes": []
+    }
+  },
+  "correctness": {
+    "Baseline ClickHouse": {
+      "duplicates": 0,
+      "extra": 0,
+      "missing": 0,
+      "rows": 1,
+      "state_sha256": "02eecec8b55d51b283c9df3dd17db649cd583ac788e44f8bb7230c7cb86d5d76",
+      "wrong": 0
+    },
+    "Baseline archive": {
+      "duplicates": 0,
+      "extra": 0,
+      "journal_events": 1,
+      "missing": 0,
+      "oracle_sha256": "561a383c8bb613794ca47ff4c0944fde25b491c942c46b1d818c6255e19ffafe",
+      "rows": 1,
+      "snapshot_rows": 1,
+      "state_sha256": "561a383c8bb613794ca47ff4c0944fde25b491c942c46b1d818c6255e19ffafe",
+      "wrong": 0
+    },
+    "Final ClickHouse": {
+      "duplicates": 0,
+      "extra": 0,
+      "missing": 0,
+      "rows": 1,
+      "state_sha256": "64add35aed4c8c6c31a87acd78362cfac5151772adcfd63c48f809d53cf57a08",
+      "wrong": 0
+    },
+    "Final archive": {
+      "duplicates": 0,
+      "extra": 0,
+      "journal_events": 2,
+      "missing": 0,
+      "oracle_sha256": "9c6eccf690b2d745a918bcefbc94707be84b88fa9631e670cb677f6fe570d7ff",
+      "rows": 1,
+      "snapshot_rows": 1,
+      "state_sha256": "9c6eccf690b2d745a918bcefbc94707be84b88fa9631e670cb677f6fe570d7ff",
+      "wrong": 0
+    }
+  },
+  "disk_preflight": {
+    "shared_volume": true,
+    "volumes": {
+      "docker": {
+        "device": 12907065612641443941,
+        "free_bytes": 46239690752,
+        "required_bytes": 10737418240
+      },
+      "journal": {
+        "device": 12907065612641443941,
+        "free_bytes": 46239690752,
+        "required_bytes": 18253611008
+      }
+    }
+  },
+  "docker_isolation": {
+    "external_container_starts": 0,
+    "fixture_container_starts": 2,
+    "monitor_running_at_end": true,
+    "preexisting_running_containers": 3
+  },
+  "exit_code": 0,
+  "gates": {
+    "Baseline ClickHouse matches PostgreSQL": true,
+    "Baseline archive matches PostgreSQL": true,
+    "Final ClickHouse matches PostgreSQL": true,
+    "Final archive matches PostgreSQL": true,
+    "baseline slot count": true,
+    "conflict_preflights": true,
+    "one_live_generation": true,
+    "terminal slot count": true,
+    "timed Docker isolation": true
+  },
+  "hardware": {
+    "architecture": "x86_64",
+    "cpu_model": "Intel Core Processor (Haswell, no TSX)",
+    "free_bytes": 46239322112,
+    "kernel": "6.14.0-37-generic",
+    "load_average": [
+      9.44580078125,
+      5.0751953125,
+      3.45263671875
+    ],
+    "logical_cpus": 16,
+    "memory_bytes": 65838096384
+  },
+  "local_bytes": {
+    "ClickHouse history in active parts": 9389,
+    "PostgreSQL orders relation": 49152,
+    "shared SQLite files": 2237184,
+    "shared archive files": 10101,
+    "shared retained journal payload": 1791
+  },
+  "result": "pass",
+  "scale_reason": "One retained snapshot row followed by one status-only update.",
+  "scenario": "S1",
+  "scope": {
+    "capture_epoch": 1,
+    "generation": 1,
+    "logical_table_id": "a7fceec2f5693ed1e69168d701d44143808851f1bd51f0ba13b319a5948b8ae3"
+  },
+  "source": {
+    "Baseline": {
+      "decoded_bytes": 202,
+      "decoded_transactions": 1,
+      "max_retained_wal_bytes": 504,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/19A8538",
+          "restart_lsn": "0/19A8340",
+          "retained_wal_bytes": 504,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 202,
+          "total_txns": 1
+        }
+      ]
+    },
+    "Final": {
+      "decoded_bytes": 380,
+      "decoded_transactions": 2,
+      "max_retained_wal_bytes": 728,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/19A8618",
+          "restart_lsn": "0/19A8340",
+          "retained_wal_bytes": 728,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 380,
+          "total_txns": 2
+        }
+      ]
+    },
+    "Terminal workload": {
+      "decoded_bytes": 380,
+      "decoded_transactions": 2,
+      "max_retained_wal_bytes": 728,
+      "slot_count": 1,
+      "slots": [
+        {
+          "active": true,
+          "confirmed_flush_lsn": "0/19A8618",
+          "restart_lsn": "0/19A8340",
+          "retained_wal_bytes": 728,
+          "slot_name": "boring_slot",
+          "spill_bytes": 0,
+          "spill_txns": 0,
+          "stream_bytes": 0,
+          "stream_txns": 0,
+          "total_bytes": 380,
+          "total_txns": 2
+        }
+      ]
+    }
+  },
+  "stage": "complete",
+  "storage": {
+    "postgres_seed": {
+      "bytes": 49152,
+      "items_width": 3072,
+      "rows": 1,
+      "toast_heap_bytes": 8192
+    }
+  },
+  "timings": {
+    "Fixture wall time": 12.584915,
+    "Mutation delivery after terminal commit archive": 0.243169,
+    "Mutation delivery after terminal commit clickhouse": 0.430822,
+    "Primary archive baseline delivery": 0.480446,
+    "Primary bootstrap": 0.623946,
+    "Primary clickhouse baseline delivery": 1.0928
+  },
+  "workload": {
+    "backfill_budget_bytes": 4294967296,
+    "connector_state_budget_bytes": 12884901888,
+    "items_width": 3072,
+    "outage_s": 15,
+    "requested_seed_rows": 1,
+    "schedule_ms": 750,
+    "seed": "workload-v4-orders",
+    "segment_bytes": 1048576,
+    "transactions": [
+      {
+        "capture_after_commit_s": 0.049496,
+        "end_lsn": "00000000019A8618",
+        "event_count": 1,
+        "first_seq": 2,
+        "label": "workload terminal",
+        "last_seq": 2,
+        "source_commit_s": 0.115603
+      }
+    ],
+    "window_ms": 86400000
+  }
+}

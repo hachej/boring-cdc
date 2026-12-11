@@ -619,7 +619,12 @@ impl ArchivePump {
         };
         if p.pending.is_none()
             && Instant::now() < self.flush_by
-            && range.copied_bytes < self.profile.segment_bytes
+            && range
+                .events
+                .iter()
+                .map(|event| event.payload.len())
+                .sum::<usize>()
+                < self.profile.segment_bytes
         {
             return Ok(());
         }

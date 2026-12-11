@@ -18,8 +18,8 @@ from article4_fixture import (
 from article4_queries import canonical, matches, read_oracle, scan_state, scope_and_seed_selector, s3_rows
 from article5_fixture import FanoutFixture, ORACLE_SQL, SLOTS_SQL, SNAPSHOT_COUNTER_SQL
 
-sys.path.insert(0, str(REPO / "scripts/validate"))
-import article5_packet as validator  # noqa: E402
+sys.path.insert(0, str(REPO))
+from scripts.validate import article5_packet as validator  # noqa: E402
 
 
 def sha(path):
@@ -163,6 +163,12 @@ def verify(fixture, packet, scope, archive, label):
             "state_sha256": ch["state_sha256"],
         }
         packet.gate(f"{label} ClickHouse matches PostgreSQL", matches(ch))
+        history = fixture.rows("""
+SELECT count() AS physical_rows, uniqExact(connector_event_id) AS unique_events
+FROM boring_cdc.event_history_v1
+""")[0]
+        history["duplicate_events"] = history["physical_rows"] - history["unique_events"]
+        packet.obs.setdefault("clickhouse_history", {})[label] = history
     if archive is not None:
         path = archive.run_dir / "oracle.json"
         path.write_text(fixture.pg(ORACLE_SQL) + "\n")
@@ -330,6 +336,10 @@ def run(fixture, peer, packet, args):
         targets.append((peer, "archive", other["last_seq"]))
     await_deliveries(targets, packet, args, committed, "Mutation delivery after terminal commit")
     packet.obs["source"]["Terminal workload"] = fixture.measure_source()
+    packet.obs["workload_decoding"] = {
+        field: packet.obs["source"]["Terminal workload"][field] - packet.obs["source"]["Baseline"][field]
+        for field in ("decoded_transactions", "decoded_bytes")
+    }
     packet.gate("terminal slot count", packet.obs["source"]["Terminal workload"]["slot_count"] == wanted_slots)
     if scenario == "S2":
         outage(fixture, anchor, packet, args, "clickhouse")
@@ -356,6 +366,7 @@ def arguments():
     parser.add_argument("--packet", type=Path, required=True)
     parser.add_argument("--gate", action="store_true", help="one real snapshot row followed by one delivered update")
     parser.add_argument("--scale-reason", default="")
+    parser.add_argument("--probe", type=Path, help="validated probe packet used for sizing")
     args = parser.parse_args()
     args.rows = 1 if args.gate else int(os.getenv("BCDC_ARTICLE5_ROWS", "128"))
     args.batch = int(os.getenv("BCDC_ARTICLE5_BATCH", "64"))
@@ -389,6 +400,19 @@ def main():
         try:
             packet.manifest["git_commit"] = fixture.command(["git", "rev-parse", "HEAD"])
             packet.manifest["binary_sha256"] = sha(fixture.binary)
+            if args.probe:
+                probe = validator.validate(args.probe)
+                check(probe["result"] == "pass", "sizing probe did not pass")
+                seed = probe["storage"]["postgres_seed"]["rows"]
+                timing = probe["timings"]
+                active = sum(value for label, value in timing.items() if label.startswith("Primary"))
+                packet.obs["sizing_probe"] = {
+                    "seed_rows": seed, "bootstrap_s": timing["Primary bootstrap"],
+                    "baseline_delivery_s": max(value for label, value in timing.items() if "baseline delivery" in label),
+                    "full_fixture_s": timing["Fixture wall time"], "linear_baseline_estimate_s": seconds(active * args.rows / seed),
+                    "archive_bytes": probe["local_bytes"]["shared archive files"],
+                }
+                packet.manifest["sizing_probe_manifest_sha256"] = sha(args.probe / "manifest.json")
             fixture.monitor_docker_starts()
             run(fixture, peer, packet, args)
         except (Exception, KeyboardInterrupt) as error:
